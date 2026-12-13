@@ -184,7 +184,7 @@ Tags: `fix` `simulator`
 #### Fix: MIPS single-cycle template
 <!-- id: task-1792838400000-18 -->
 Update the architecture template to match the updated architecture configuration and modules.
-- [x] Done (Phase 3, 2026-10-24): `mips-basic` ships the golden single-cycle datapath (`src/config/mips-single-cycle-datapath.ts`), validated headlessly by Rig C/D in `npm run simulation:check`
+- [x] Done (Phase 3, 2026-10-24): `mips-basic` ships the golden single-cycle datapath (`src/config/mips-single-cycle-datapath.ts`), validated headlessly by Rig C/D in `npm run simulation:check`. Amended 2026-12-13 (follow-up): the template was removed from the product entirely — the commented-out registry entry, `BASIC_MIPS_ARCHITECTURE` and `src/config/mips-single-cycle-datapath.ts` are gone, and Rigs C/D went with them (Rig E still guards the shipped pipelined template cycle-exactly). The shipped template inventory is `blank` + `mips-pipelined`.
 Tags: `fix` `project-management` `mips`
 
 ### Stage Registers

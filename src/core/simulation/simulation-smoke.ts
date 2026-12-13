@@ -6,7 +6,9 @@
  * with the real MIPS preset (no UI dependencies). Execute via
  * `npm run simulation:check`.
  *
- * Four rigs:
+ * Three rigs (the single-cycle Rig C/D pair was removed together with the
+ * retired `mips-basic` template — Rig E guards the shipped template
+ * cycle-exactly):
  * - Rig A (no PC): image write-through, one-to-many mappings, `.data`
  *   packing, capacity/validation errors, the full control state machine,
  *   empty-program halt.
@@ -14,13 +16,6 @@
  *   dmem netlist that executes real preset-ISA `add` programs — per-cycle
  *   memory transitions, PC-past-end halt at the exact cycle, restart
  *   semantics and batched advance.
- * - Rig C (golden single-cycle datapath): the shipped mips-basic template's
- *   own architecture + configuration, running golden programs over the whole
- *   preset ISA to exact final states and cycle counts.
- * - Rig D (Phase 5 cycle-level trace): a mixed program stepped ONE cycle at
- *   a time through the golden datapath — exact register/memory/PC state
- *   asserted after every cycle (one instruction per cycle, hybrid writeback
- *   timing, halt word consuming no cycle).
  * - Rig E (golden pipeline): the shipped mips-pipelined template — boundary
  *   registers advancing one stage per cycle, MEM-resolved taken branches
  *   (three executing delay slots, nothing flushed), hazard-free spacing,
@@ -56,7 +51,6 @@ import { decodeAluControl } from "@/shared/manifests/alu-control/logic";
 import { aluEvaluate } from "@/shared/manifests/alu/logic";
 import { buildMuxLut, resolveMuxSelMap, selectMappedMuxInput, type MuxConfig } from "@/shared/manifests/mux/logic";
 import { gateEvaluate } from "@/shared/manifests/logic/logic";
-import { MIPS_SINGLE_CYCLE_MODULES, MIPS_SINGLE_CYCLE_NETS } from "@/config/mips-single-cycle-datapath";
 import { MIPS_PIPELINED_MODULES, MIPS_PIPELINED_NETS } from "@/config/mips-pipelined-datapath";
 import { PROJECT_TEMPLATES } from "@/config/templates";
 import { createRegisterEvaluators, generateRegisterPorts, type RegisterConfig } from "@/shared/manifests/register/logic";
@@ -357,7 +351,7 @@ const mirrorSplitter: ModuleManifest<SplitterConfig> = {
     },
 };
 
-// Rig C mirrors: the remaining real typeIds the single-cycle datapath uses.
+// Datapath mirrors: the remaining real typeIds the Rig B/E netlists use.
 // Same pattern as above — manifest metadata restated, evaluation delegated to
 // the REAL pure logic modules (buildControlTable, decodeAluControl,
 // aluEvaluate, selectMappedMuxInput, gateEvaluate); the extender/shifter
@@ -941,248 +935,6 @@ check("rig B: advance stops exactly at halt", sessionB.advance(16), 3);
 check("rig B: finished after batched run", sessionB.status, "finished");
 check("rig B: final memory state after re-run", dmemWord(0), 14);
 check("rig B: final register state after re-run", registerValue(8), 0x2a);
-
-// ---------------------------------------------------------------- Rig C
-// The golden single-cycle datapath: THE shipped template — the mips-basic
-// project template's own architecture (netlist + configuration) and starter
-// program, compiled with the mirror manifests above. Proves the writeback
-// path compiles (the Phase 2 blocker), then runs golden programs covering
-// the whole preset ISA: arithmetic with adjacent read-after-write
-// dependencies, slt, $zero write attempts, lw/sw with .data labels, beq
-// taken/not-taken/backward, the halt word, and PC-past-end.
-
-const mipsTemplate = PROJECT_TEMPLATES.find((template) => template.id === "mips-basic");
-check("rig C: mips-basic template found", mipsTemplate !== undefined, true);
-check(
-    "rig C: template ships the golden datapath by reference",
-    mipsTemplate?.architecture.modules === MIPS_SINGLE_CYCLE_MODULES &&
-        mipsTemplate.architecture.nets === MIPS_SINGLE_CYCLE_NETS,
-    true,
-);
-
-const rigCDoc: ArchitectureDocument = {
-    modules: mipsTemplate?.architecture.modules ?? [],
-    nets: mipsTemplate?.architecture.nets ?? [],
-};
-const rigCEngine = new SimulationEngine(rigCDoc);
-check("rig C: compiles clean (writeback path is an edge boundary)", rigCEngine.hasErrors, false);
-check("rig C: zero warnings", rigCEngine.warnings.length, 0);
-const rigCSession = new SimulationSession(rigCEngine, scanSimulationTargets(rigCDoc));
-check("rig C: PC designator found", rigCSession.simulationTargets.pcDesignator, "pc");
-check("rig C: imem found", rigCSession.simulationTargets.instructionMemories.join(","), "imem");
-check("rig C: dmem found", rigCSession.simulationTargets.dataMemories.join(","), "dmem");
-
-/** Loads a program into the rig using the template's own configuration. */
-function rigCLoad(source: string): void {
-    const built = buildLoadPlan({
-        configuration: mipsTemplate!.architecture.configuration,
-        editors: [editor("main", source)],
-        targets: rigCSession.simulationTargets,
-    });
-    if (built.loadErrors.length > 0 || built.plan.assemblerDiagnostics.length > 0) {
-        report(
-            false,
-            "rig C: program assembles clean",
-            `loadErrors: ${built.loadErrors.join("; ")} | diagnostics: ${built.plan.assemblerDiagnostics.map((d) => d.message).join("; ")}`,
-        );
-        return;
-    }
-    report(rigCSession.load(built.plan).ok, "rig C: program loads", "load refused");
-}
-
-function rigCReg(index: number): number {
-    return (rigCEngine.getModuleState("reg") as RegisterFileState).values[index];
-}
-
-function rigCDmem(index: number): number {
-    return (rigCEngine.getModuleState("dmem") as WordMemoryState).words[index];
-}
-
-// Arithmetic + adjacent read-after-write + slt + $zero write attempt.
-const RIG_C_ARITH =
-    ".text\n" +
-    "addi $t0, $zero, 5\n" +
-    "addi $t1, $zero, 7\n" +
-    "add $t2, $t0, $t1\n" +
-    "slt $t3, $t0, $t1\n" +
-    "slt $t4, $t1, $t0\n" +
-    "add $zero, $t0, $t1\n" +
-    "halt\n";
-rigCLoad(RIG_C_ARITH);
-checkHex(
-    "rig C arith: imem word 0 golden (addi $t0, $zero, 5)",
-    (rigCEngine.getModuleState("imem") as WordMemoryState).words[0],
-    0x20080005,
-);
-checkHex(
-    "rig C arith: imem word 2 golden (add $t2, $t0, $t1)",
-    (rigCEngine.getModuleState("imem") as WordMemoryState).words[2],
-    0x01095020,
-);
-check("rig C arith: paused at instruction 0", rigCSession.status, "paused");
-check("rig C arith: load commits nothing ($t2)", rigCReg(10), 0);
-rigCSession.start();
-check("rig C arith: advance stops at the halt word", rigCSession.advance(64), 6);
-check("rig C arith: finished", rigCSession.status, "finished");
-check("rig C arith: $t0 = 5", rigCReg(8), 5);
-check("rig C arith: $t1 = 7", rigCReg(9), 7);
-check("rig C arith: $t2 = 12 (adjacent read-after-write)", rigCReg(10), 12);
-check("rig C arith: $t3 = 1 (slt 5 < 7)", rigCReg(11), 1);
-check("rig C arith: $t4 = 0 (slt 7 < 5)", rigCReg(12), 0);
-check("rig C arith: $zero write absorbed", rigCReg(0), 0);
-check("rig C arith: PC parked on the halt word", rigCEngine.getPortValue("pc", "q"), 24);
-
-// lw/sw through .data labels: bare-label addressing (base register keeps
-// its $zero default), the sw write path, and the lw→regfile writeback path.
-const RIG_C_MEMORY =
-    ".data\n" +
-    "x: .word 0x12345678\n" +
-    "y: .word 0\n" +
-    ".text\n" +
-    "lw $t0, x\n" +
-    "sw $t0, y\n" +
-    "lw $t1, y\n" +
-    "halt\n";
-rigCLoad(RIG_C_MEMORY);
-rigCSession.start();
-check("rig C memory: advance stops at the halt word", rigCSession.advance(64), 3);
-check("rig C memory: $t0 = x after lw", rigCReg(8), 0x12345678);
-check("rig C memory: y = x after sw", rigCDmem(1), 0x12345678);
-check("rig C memory: $t1 = y after lw", rigCReg(9), 0x12345678);
-check("rig C memory: x untouched", rigCDmem(0), 0x12345678);
-
-// Branches: not-taken fall-through, taken forward, and taken backward
-// (loop) — exercises the branch adder ((PC+4) + signext(imm)<<2), the
-// zero-flag AND, and the next-PC mux from both directions.
-const RIG_C_BRANCH =
-    ".text\n" +
-    "addi $t0, $zero, 3\n" +
-    "addi $t1, $zero, 0\n" +
-    "loop: add $t1, $t1, $t0\n" +
-    "addi $t0, $t0, -1\n" +
-    "beq $t0, $zero, done\n" +
-    "beq $zero, $zero, loop\n" +
-    "done: halt\n";
-rigCLoad(RIG_C_BRANCH);
-rigCSession.start();
-check("rig C branch: advance stops at the halt word (13 cycles)", rigCSession.advance(64), 13);
-check("rig C branch: finished", rigCSession.status, "finished");
-check("rig C branch: $t0 = 0 (loop exit condition)", rigCReg(8), 0);
-check("rig C branch: $t1 = 6 (3+2+1 accumulation)", rigCReg(9), 6);
-check("rig C branch: PC parked on the halt word", rigCEngine.getPortValue("pc", "q"), 24);
-
-// PC-past-end without a halt word: the fallback halt, plus proof that the
-// zero word past the program decodes to a datapath-safe no-op.
-const RIG_C_PAST_END = ".text\naddi $t0, $zero, 1\nnop\n";
-rigCLoad(RIG_C_PAST_END);
-rigCSession.start();
-check("rig C past-end: advance stops at PC-past-end", rigCSession.advance(64), 2);
-check("rig C past-end: finished", rigCSession.status, "finished");
-check("rig C past-end: $t0 = 1", rigCReg(8), 1);
-check("rig C past-end: PC 8", rigCEngine.getPortValue("pc", "q"), 8);
-check("rig C past-end: no past-end side effects ($zero intact)", rigCReg(0), 0);
-
-// Reload the arithmetic program onto the dirty state — the load must fully
-// rewind registers and memory (engine reset + images + settle).
-rigCLoad(RIG_C_ARITH);
-check("rig C reload: paused at 0", rigCSession.status, "paused");
-check("rig C reload: PC 0", rigCEngine.getPortValue("pc", "q"), 0);
-check("rig C reload: registers cleared", rigCReg(8), 0);
-check("rig C reload: dmem cleared", rigCDmem(0), 0);
-rigCSession.start();
-check("rig C reload: runs to the halt word again", rigCSession.advance(64), 6);
-check("rig C reload: $t2 = 12 again", rigCReg(10), 12);
-
-// The shipped starter program (the template's own initialSoftware): the
-// square-by-repeated-addition demo, run to its halt with exact final state.
-const starterSource = mipsTemplate?.initialSoftware?.find((e) => e.id === "main")?.sourceCode ?? "";
-rigCLoad(starterSource);
-rigCSession.start();
-check("rig C starter: advance stops at the halt word (38 cycles)", rigCSession.advance(256), 38);
-check("rig C starter: finished", rigCSession.status, "finished");
-check("rig C starter: $t0 = 7 (value)", rigCReg(8), 7);
-check("rig C starter: $t1 = 49 (7 × 7 by repeated addition)", rigCReg(9), 49);
-check("rig C starter: $t2 = 7 (loop counter)", rigCReg(10), 7);
-check("rig C starter: result word = 49", rigCDmem(1), 49);
-check("rig C starter: value word untouched", rigCDmem(0), 7);
-
-// ---------------------------------------------------------------- Rig D
-// Phase 5 cycle-level golden trace on the golden datapath itself: a mixed
-// program (arithmetic, lw/sw, not-taken and taken-forward branches, a
-// deliberately skipped instruction) stepped ONE cycle at a time, asserting
-// the exact register / memory / PC state after EVERY cycle — one
-// instruction per cycle, every writeback committing on the edge entering
-// the next cycle (hybrid regfile/dmem), and the halt word finishing
-// without consuming a cycle.
-
-const RIG_D_TRACE =
-    ".data\n" +
-    "x: .word 16\n" +
-    "y: .word 0\n" +
-    ".text\n" +
-    "addi $t0, $zero, 5\n" + // 0: $t0 = 5
-    "lw $t1, x\n" + // 1: $t1 = 16
-    "add $t2, $t0, $t1\n" + // 2: $t2 = 21
-    "sw $t2, y\n" + // 3: y = 21
-    "addi $t0, $t0, 1\n" + // 4: $t0 = 6
-    "beq $t0, $t2, skip\n" + // 5: 6 != 21 → not taken
-    "beq $zero, $zero, skip\n" + // 6: taken, forward
-    "addi $t0, $zero, 99\n" + // 7: skipped by the branch
-    "skip: halt\n"; // 8
-rigCLoad(RIG_D_TRACE);
-check("rig D trace: paused at instruction 0", rigCSession.status, "paused");
-check("rig D trace: load presents cycle 0", rigCSession.cycleCount, 0);
-check("rig D trace: load PC 0", rigCEngine.getPortValue("pc", "q"), 0);
-check("rig D trace: instruction 0 computed but NOT executed ($t0)", rigCReg(8), 0);
-check("rig D trace: load commits no memory (y)", rigCDmem(1), 0);
-
-// Cycle 1 — addi $t0 commits on the edge entering cycle 1; lw computes.
-check("rig D trace: step 1 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 1 of 7 (one instruction per cycle)", rigCSession.cycleCount, 1);
-check("rig D trace: cycle 1 PC 4", rigCEngine.getPortValue("pc", "q"), 4);
-check("rig D trace: cycle 1 $t0 = 5", rigCReg(8), 5);
-check("rig D trace: cycle 1 $t1 not yet written", rigCReg(9), 0);
-
-// Cycle 2 — lw writeback ($t1 = 16); add computes with adjacent RAW.
-check("rig D trace: step 2 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 2 PC 8", rigCEngine.getPortValue("pc", "q"), 8);
-check("rig D trace: cycle 2 $t1 = 16 (lw writeback)", rigCReg(9), 16);
-check("rig D trace: cycle 2 $t2 not yet written", rigCReg(10), 0);
-
-// Cycle 3 — add writeback ($t2 = 21); sw computes, store NOT yet visible.
-check("rig D trace: step 3 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 3 PC 12", rigCEngine.getPortValue("pc", "q"), 12);
-check("rig D trace: cycle 3 $t2 = 21 (adjacent read-after-write)", rigCReg(10), 21);
-check("rig D trace: cycle 3 sw pending (y still 0)", rigCDmem(1), 0);
-
-// Cycle 4 — sw commits on the edge entering cycle 4; addi computes.
-check("rig D trace: step 4 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 4 PC 16", rigCEngine.getPortValue("pc", "q"), 16);
-check("rig D trace: cycle 4 y = 21 (store landed exactly one cycle later)", rigCDmem(1), 21);
-check("rig D trace: cycle 4 $t0 still 5 (addi pending)", rigCReg(8), 5);
-check("rig D trace: cycle 4 x untouched by the load", rigCDmem(0), 16);
-
-// Cycle 5 — addi writeback ($t0 = 6); the not-taken beq computes.
-check("rig D trace: step 5 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 5 PC 20", rigCEngine.getPortValue("pc", "q"), 20);
-check("rig D trace: cycle 5 $t0 = 6", rigCReg(8), 6);
-
-// Cycle 6 — beq $t0, $t2 (6 != 21) falls through to PC 24.
-check("rig D trace: step 6 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 6 PC 24 (not-taken fall-through)", rigCEngine.getPortValue("pc", "q"), 24);
-check("rig D trace: cycle 6 $t2 unchanged", rigCReg(10), 21);
-
-// Cycle 7 — beq $zero, $zero taken forward to skip (PC 32).
-check("rig D trace: step 7 → paused", rigCSession.step(), "paused");
-check("rig D trace: cycle 7 PC 32 (taken forward branch)", rigCEngine.getPortValue("pc", "q"), 32);
-check("rig D trace: cycle 7 of 7", rigCSession.cycleCount, 7);
-
-// The halt word finishes the session WITHOUT executing a cycle.
-check("rig D trace: step 8 → finished on the halt word", rigCSession.step(), "finished");
-check("rig D trace: halt word consumes no cycle", rigCSession.cycleCount, 7);
-check("rig D trace: PC parked on the halt word", rigCEngine.getPortValue("pc", "q"), 32);
-check("rig D trace: skipped instruction never executed ($t0 = 6, not 99)", rigCReg(8), 6);
-check("rig D trace: final memory state (y = 21)", rigCDmem(1), 21);
 
 // ---------------------------------------------------------------- Rig E
 // The golden pipelined datapath: THE shipped mips-pipelined template — its

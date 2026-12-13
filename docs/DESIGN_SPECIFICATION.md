@@ -1547,9 +1547,8 @@ This section is the honest record of where the PDL/assembler currently stands:
   `buildLoadPlan` (`src/core/simulation/program-loader.ts`) assembles every
   mapped editor and writes the instruction/data images into the engine-owned
   memory state; `SimulationSession` implements the full control table
-  (SIMULATOR_OVERVIEW §4), validated end-to-end on the shipped single-cycle
-  datapath by Rigs C/D and on the shipped five-stage pipeline by Rig E in
-  `npm run simulation:check`.
+  (SIMULATOR_OVERVIEW §4), validated end-to-end on the shipped five-stage
+  pipeline by Rig E in `npm run simulation:check`.
 - The Simulate perspective's CodeMirror editor (§9.8) binds the mapped
   `ProjectEditor` and surfaces those diagnostics verbatim (error strip with
   click-to-reveal). The instruction-memory panel can still edit words
@@ -1789,23 +1788,21 @@ select/insert/update/delete/count operations used by `ProjectRepository`.
 
 ### 11.3 Templates and project creation
 
-`src/config/templates.ts` defines three project templates — `blank` (empty
-architecture, one empty `main.s` editor), `mips-basic` (a complete
-single-cycle MIPS datapath — the golden 18-module / 33-net netlist defined
-in `src/config/mips-single-cycle-datapath.ts` — with a five-stage
-pipeline configuration, an `imem` mapping, the MIPS ISA preset and a
-starter program) and `mips-pipelined` (the classic five-stage pipelined
-datapath — the golden 24-module / 67-net netlist in
+`src/config/templates.ts` defines two project templates — `blank` (empty
+architecture, one empty `main.s` editor) and `mips-pipelined` (the classic
+five-stage pipelined datapath — the golden 24-module / 67-net netlist in
 `src/config/mips-pipelined-datapath.ts`, whose stage boundaries are single
 multi-pin managed `std.register` walls carrying the instruction word and
-the pipelined control signals, with EX-resolved branches flushing IF/ID +
-ID/EX through their synchronous `rst` pins — the same configuration pieces
-plus `pipeline.enabled`, a hazard-free starter program and Rig E headless
-coverage) — and the three underlying `ArchitectureConfig` values
-`BLANK_ARCHITECTURE`, `BASIC_MIPS_ARCHITECTURE` and
-`MIPS_PIPELINED_ARCHITECTURE`. `insertProject`
+the pipelined control signals, with MEM-resolved taken branches carrying
+three executing delay slots and nothing flushed — the same configuration
+pieces plus `pipeline.enabled`, a hazard-free starter program and Rig E
+headless coverage) — and the two underlying `ArchitectureConfig` values
+`BLANK_ARCHITECTURE` and `MIPS_PIPELINED_ARCHITECTURE`. `insertProject`
 deep-copies the chosen architecture and settings into a fresh project so
-templates are never mutated by reference.
+templates are never mutated by reference. The former `mips-basic`
+single-cycle template — and with it `BASIC_MIPS_ARCHITECTURE`,
+`mips-single-cycle-datapath.ts` and the single-cycle golden Rigs C/D —
+was removed entirely; `mips-pipelined` is the shipped reference datapath.
 
 ### 11.4 The save flow
 
@@ -2055,9 +2052,8 @@ work and in the repository-wide type-check: legacy residue and a small set of
 active-code type issues may still prevent `npm run build` from being green.
 Electrobun integration is future work, and it must reuse, rather than duplicate,
 the browser file-IO seams already isolated in the application. The simulation
-aggregate script currently stops in Rig C because the expected `mips-basic`
-template is absent from the runtime templates registry; this is a template/test
-coverage mismatch, not an engine compile failure.
+suite runs its Rigs A/B/E green since the retired `mips-basic` template's
+single-cycle rigs were removed with it.
 
 ### 13.10 Contribution summary
 
@@ -2189,13 +2185,11 @@ npm run simulation:check
 ```
 
 The engine, assembler and language suites are independently runnable as SSR
-bundles under Node. The aggregate `npm run check` reached the simulation suite
-and passed the load, control, program-image and Rig B single-cycle checks before
-stopping in Rig C. Rig C expects a legacy/runtime template named `mips-basic`;
-the current runtime template inventory does not provide that entry, so Rig C
-reports a missing-template failure and then cannot continue to its datapath
-assertions. This mismatch is tracked as test/template coverage debt and should
-be resolved before adding a blanket green claim for `npm run check`.
+bundles under Node. The simulation suite runs its Rigs A/B/E green — the
+`mips-basic` single-cycle template and its golden Rigs C/D were removed
+alongside it, so the shipped `mips-pipelined` template is the headless golden
+reference. A blanket green claim for `npm run check` still waits on the
+repository-wide type-check residue noted above.
 
 *End of specification.*
 
