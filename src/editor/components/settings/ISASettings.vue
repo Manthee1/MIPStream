@@ -1,12 +1,10 @@
 <script setup lang="ts">
 /** @format */
 
-import { computed } from 'vue';
-import { NButton, NInput, NInputNumber, NText } from 'naive-ui';
+import { NButton, NIcon, NInput, NInputNumber, NText } from 'naive-ui';
 import { IconCpu } from '@tabler/icons-vue';
 import type { ArchitectureConfiguration } from '@/shared/types/architecture';
 import { cloneAssemblerConfig, MIPS_ASSEMBLER_CONFIG } from '@/config/isa-presets';
-import { isaWarnings } from '@/shared/utils/isa-validation';
 import ISAFieldsEditor from './isa/ISAFieldsEditor.vue';
 import ISAInstructionTypesEditor from './isa/ISAInstructionTypesEditor.vue';
 import ISAInstructionsEditor from './isa/ISAInstructionsEditor.vue';
@@ -23,12 +21,12 @@ function setTotalBits(value: number | null): void {
 function loadMipsPreset(): void {
   props.configuration.isa = cloneAssemblerConfig(MIPS_ASSEMBLER_CONFIG);
 }
-
-const warnings = computed(() => isaWarnings(isa()));
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
+  <!-- One page, three vertically stacked sections (task -3709). The section
+       anchors double as the sidebar's ISA navigation targets. -->
+  <div class="flex flex-col gap-8">
     <div class="flex items-end justify-between gap-4">
       <div class="flex items-end gap-4">
         <div class="flex flex-col gap-1">
@@ -50,17 +48,16 @@ const warnings = computed(() => isaWarnings(isa()));
       </n-button>
     </div>
 
-    <div class="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+    <section data-settings-section="fields" class="flex flex-col gap-2">
       <ISAFieldsEditor :isa="isa()" />
+    </section>
+
+    <section data-settings-section="types" class="flex flex-col gap-2">
       <ISAInstructionTypesEditor :isa="isa()" />
-    </div>
+    </section>
 
-    <ISAInstructionsEditor :isa="isa()" />
-
-    <div v-if="warnings.length > 0" class="flex flex-col gap-0.5">
-      <n-text v-for="warning in warnings" :key="warning" type="warning" class="text-xs">
-        {{ warning }}
-      </n-text>
-    </div>
+    <section data-settings-section="instructions" class="flex flex-col gap-2">
+      <ISAInstructionsEditor :isa="isa()" />
+    </section>
   </div>
 </template>

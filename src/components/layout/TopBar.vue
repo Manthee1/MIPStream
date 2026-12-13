@@ -284,8 +284,9 @@ const autosaveStatus = computed(() => {
 
 
 
-        <!-- Architecture Settings -->
-        <template v-if="hasProject && isWorkspace">
+        <!-- Architecture Settings — design perspective only: they edit the
+             architecture, so the Simulate view hides the entry point. -->
+        <template v-if="hasProject && isWorkspace && uiStore.perspective === 'design'">
           <n-divider vertical />
           <n-button quaternary size="tiny" @click="uiStore.openArchitectureSettings" title="Architecture Settings">
             <template #icon><n-icon>

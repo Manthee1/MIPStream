@@ -57,7 +57,7 @@ function isMapped(editor: ProjectEditor): boolean {
       <div>
         <n-text strong class="text-sm">Code editors</n-text>
         <n-text depth="3" class="block text-xs">
-          Each editor becomes a Simulate-mode tab; map it to an instruction memory in the Assembler tab.
+          Each editor becomes a Simulate-mode tab; map it to an instruction memory in the Assembler page.
         </n-text>
       </div>
       <n-button size="tiny" dashed @click="addEditor">
