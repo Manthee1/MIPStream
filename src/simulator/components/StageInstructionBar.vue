@@ -15,20 +15,14 @@ const { visible, cells } = useStageVisualizer();
 </script>
 
 <template>
-  <div
-    v-if="visible"
-    class="shrink-0 flex border-b border-border-color bg-surface select-none"
-  >
-    <div
-      v-for="cell in cells"
-      :key="cell.stageId"
+  <div v-if="visible" class="shrink-0 flex border-b border-border-color bg-surface select-none">
+    <div v-for="cell in cells" :key="cell.stageId"
       class="flex-1 min-w-0 flex flex-col gap-0.5 px-2 py-1 border-r border-border-color last:border-r-0"
-      :style="{ boxShadow: `inset 2px 0 0 ${cell.color}` }"
-    >
-      <div class="text-[9px] uppercase tracking-wider text-secondary truncate leading-3">
+      :style="{ boxShadow: `inset 2px 0 0 ${cell.color}` }">
+      <div class="text-[11px] uppercase tracking-wider text-secondary/70 truncate leading-3">
         {{ cell.stageName }}
       </div>
-      <div class="h-4">
+      <div class="h-5 text-[10px] font-mono text-center leading-5">
         <FitText v-if="cell.instruction !== null" :text="cell.instruction" />
       </div>
     </div>

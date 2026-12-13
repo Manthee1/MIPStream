@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { Project } from '../shared/types/project';
 import { updateProject, getProjects } from '../services/projectsService';
+import { ensureConfiguration } from '../config/default-configuration';
 import { toRaw } from 'vue';
 
 export const useProjectStore = defineStore('project', {
@@ -20,6 +21,20 @@ export const useProjectStore = defineStore('project', {
 
     actions: {
         setCurrentProject(project: Project) {
+            // Hydration is the `def_type` migration apply site task -3709's
+            // live path missed (only the settings draft and the architecture
+            // import normalized): rows saved before the operand-kind model
+            // carry legacy `def_type` fields and bare operand tuples, which
+            // the assembler reads as raw values — every register token
+            // ("$t0" et al.) was rejected with "Expected a numeric value".
+            // Baking the kinds in here restores register/label/memory
+            // semantics for every consumer (program loading, editor lint,
+            // completions). Idempotent and semantics-preserving: the
+            // migrated shape persists on the next save, exactly like the
+            // other apply sites.
+            project.architecture.configuration = ensureConfiguration(
+                JSON.parse(JSON.stringify(project.architecture.configuration ?? {}))
+            );
             this.currentProject = project;
             this.projectSaved = true;
             this.updateRecentProjects();

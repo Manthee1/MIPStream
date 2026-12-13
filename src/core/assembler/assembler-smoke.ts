@@ -7,6 +7,7 @@
  * dependencies). Execute via `npm run assembler:check`.
  */
 
+import { ensureConfiguration } from "@/config/default-configuration";
 import { MIPS_ASSEMBLER_CONFIG, normalizeAssemblerConfig } from "@/config/isa-presets";
 import type { AssemblerConfig } from "@/shared/types/isa";
 import type { AssemblerDiagnostic, DiagnosticCode } from "@/shared/utils/errors";
@@ -238,6 +239,47 @@ const SYNTHETIC_ISA: AssemblerConfig = {
     });
     const explicitResult = assemble(".text\n  mov $5\n", explicit);
     checkHex("explicit kind matches migrated kind", explicitResult.instructions[0], (4 << 26) | (5 << 21));
+}
+
+// ----------------------------------------------------- hydrated project rows
+
+// The store-hydration funnel regression (2026-12-13 follow-up): rows saved
+// before the operand-kind model carry `def_type` fields and BARE operand
+// tuples, and `projectStore.setCurrentProject` migrates them via
+// `ensureConfiguration` before anything assembles. Pre-fix the live path
+// skipped that migration, so every register token fell to `raw_value`
+// ("Expected a numeric value") in every instruction.
+{
+    const legacyRow = {
+        pipeline: { enabled: true, stages: [] },
+        assembler: { mappings: [] },
+        isa: {
+            format_name: "Legacy",
+            total_bits: 32,
+            fields: [
+                { field: "opcode", label: "Opcode", def_type: "raw_value", bits: 6, ranges: [[26, 31]] },
+                { field: "dst", label: "Destination", def_type: "register", bits: 5, ranges: [[21, 25]] },
+            ],
+            instruction_types: [
+                { type: "M", description: "Move", fields: ["opcode", "dst"], default_field_values: { opcode: 4 } },
+            ],
+            instruction_set_config: [{ mnemonic: "mov", type: "M", operands: [["dst"]] }],
+        },
+    };
+    const hydrated = ensureConfiguration(legacyRow).isa;
+    check(
+        "hydration bakes register kinds into bare tuples",
+        hydrated.instruction_set_config[0].operands[0][1],
+        "register",
+    );
+
+    const result = assembleOk(".text\n  mov $5\n", hydrated);
+    checkHex("hydrated legacy row assembles registers (mov $5)", result.instructions[0], (4 << 26) | (5 << 21));
+
+    // The un-migrated row itself is NOT valid assembler input — this pins
+    // the contract that hydration must normalize before assembling.
+    const raw = assemble(".text\n  mov $5\n", legacyRow.isa as unknown as AssemblerConfig);
+    check("un-migrated row rejects the register operand", raw.diagnostics[0]?.code, "invalid-value");
 }
 
 // -------------------------------------------------------- diagnostic classes
