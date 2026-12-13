@@ -44,10 +44,11 @@
  * in cycle k retires (writeback commit) on the edge entering cycle k+5.
  *
  * Designator stability contract: `imem` is the assembler mapping target
- * (main → imem) and `pc` is the first `std.pc` the halt detector samples —
- * these two designators must not be renamed. `ifId`/`idEx`/`exMem`/`memWb`
- * are the settings-managed boundary registers (exactly one per stage
- * boundary index) the settings reconciler and stage visualizer rely on.
+ * (main → imem) and `pc` is the first `std.pc` the halt detector and the
+ * pipeline occupancy tracker sample — these two designators must not be
+ * renamed. `ifId`/`idEx`/`exMem`/`memWb` are the settings-managed boundary
+ * registers (exactly one per stage boundary index) the settings reconciler
+ * and the session's drain/flush tracking rely on.
  */
 
 import type { Pos, SerializedModule } from "../shared/types/manifest";

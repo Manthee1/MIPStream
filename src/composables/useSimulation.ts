@@ -77,9 +77,15 @@ export function ensureCompiled(): boolean {
     return false;
   }
 
-  session = new SimulationSession(engine, scanSimulationTargets(currentDocument()));
+  session = new SimulationSession(engine, scanSimulationTargets(currentDocument()), pipelineStageCount());
   mirrorSession();
   return true;
+}
+
+/** Stage count the session should track instruction occupancy for (0 = none). */
+function pipelineStageCount(): number {
+  const pipeline = useProjectStore().currentProject?.architecture?.configuration?.pipeline;
+  return pipeline?.enabled === true ? pipeline.stages.length : 0;
 }
 
 /** Assembles the mapped editors into a load plan for the current session. */
@@ -170,16 +176,9 @@ function reportLoad(built: BuiltPlan, ok: boolean, loadErrors: string[]): boolea
   const programs: Record<string, LoadedProgramSnapshot> = {};
   if (ok) {
     for (const entry of built.plan.entries) {
-      // Flatten the assembled instruction words (image order) so the stage
-      // visualizer can match registers that latch the encoded word itself.
-      const instructionWords: number[] = [];
-      for (const image of entry.imemImages.values()) {
-        for (let index = 0; index < image.length; index += 1) instructionWords.push(image[index]);
-      }
       programs[entry.editorId] = {
         pcLineMap: entry.pcLineMap,
         sourceLines: entry.source.replace(/\r\n?/g, "\n").split("\n"),
-        instructionWords,
       };
     }
   }
@@ -297,6 +296,16 @@ export function restartProgram(): boolean {
 /** Live engine for read-only sampling (null before the first compile). */
 export function getEngine(): SimulationEngine | null {
   return session?.engine ?? null;
+}
+
+/**
+ * Tracked pipeline occupancy of the loaded session — the instruction index
+ * sitting in each stage (advanced once per executed clock cycle by the
+ * session; `-1` = empty/squashed slot), or empty when untracked. Pure
+ * read-only sampling for the stage instruction visualizer.
+ */
+export function getStageOccupancy(): readonly number[] {
+  return session?.stageOccupancy ?? [];
 }
 
 /**

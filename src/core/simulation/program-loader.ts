@@ -7,7 +7,7 @@ import type { WordMemoryState } from "@/shared/manifests/word-memory";
 import type { ArchitectureConfiguration } from "@/shared/types/architecture";
 import type { ProjectEditor } from "@/shared/types/project";
 import type { AssemblerDiagnostic } from "@/shared/utils/errors";
-import type { LoadPlan, LoadPlanEntry, SimulationTargets } from "./types";
+import type { BoundaryRegisterTarget, LoadPlan, LoadPlanEntry, SimulationTargets } from "./types";
 
 /**
  * Program loading — the "Load Program" row of the SIMULATOR_OVERVIEW §4
@@ -33,7 +33,7 @@ const STAGE_REGISTER_TYPE = "std.register";
 export function scanSimulationTargets(document: ArchitectureDocument): SimulationTargets {
     const instructionMemories: string[] = [];
     const dataMemories: string[] = [];
-    const boundaryRegisters: string[] = [];
+    const boundaryRegisters: BoundaryRegisterTarget[] = [];
     let pcDesignator: string | null = null;
 
     for (const module of document.modules ?? []) {
@@ -47,11 +47,17 @@ export function scanSimulationTargets(document: ArchitectureDocument): Simulatio
             case PROGRAM_COUNTER_TYPE:
                 pcDesignator = pcDesignator ?? module.designator;
                 break;
-            case STAGE_REGISTER_TYPE:
-                if ((module.config as Record<string, unknown> | undefined)?.managed === true) {
-                    boundaryRegisters.push(module.designator);
+            case STAGE_REGISTER_TYPE: {
+                const config = module.config as Record<string, unknown> | undefined;
+                if (config?.managed === true) {
+                    const stageIndex = Number(config.stageIndex);
+                    boundaryRegisters.push({
+                        designator: module.designator,
+                        stageIndex: Number.isInteger(stageIndex) ? stageIndex : -1,
+                    });
                 }
                 break;
+            }
         }
     }
 

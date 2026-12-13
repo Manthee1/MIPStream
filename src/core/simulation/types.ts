@@ -23,12 +23,25 @@ export interface SimulationTargets {
      */
     pcDesignator: string | null;
     /**
-     * Designators of the settings-managed pipeline boundary registers
-     * (`std.register` with `managed: true`), in document order. Empty for
-     * single-cycle and generic netlists; their presence switches halt
-     * handling to pipeline-drain semantics (see `SimulationSession`).
+     * The settings-managed pipeline boundary registers (`std.register` with
+     * `managed: true`), in document order. Empty for single-cycle and
+     * generic netlists; their presence switches halt handling to
+     * pipeline-drain semantics (see `SimulationSession`) and feeds the
+     * flush detection of the tracked pipeline occupancy.
      */
-    boundaryRegisters: string[];
+    boundaryRegisters: BoundaryRegisterTarget[];
+}
+
+/** One settings-managed boundary wall: the register between two stages. */
+export interface BoundaryRegisterTarget {
+    designator: string;
+    /**
+     * Boundary index from the register's `stageIndex` config — the wall
+     * between stages `stageIndex` and `stageIndex + 1`. -1 when absent or
+     * invalid (the register still drains, it just cannot be flushed by
+     * index).
+     */
+    stageIndex: number;
 }
 
 /** One mapping row's assembled contribution to the machine images. */

@@ -1222,7 +1222,7 @@ const rigESession = new SimulationSession(rigEEngine, scanSimulationTargets(rigE
 check("rig E: PC designator found", rigESession.simulationTargets.pcDesignator, "pc");
 check(
     "rig E: boundary registers scanned in document order",
-    rigESession.simulationTargets.boundaryRegisters.join(","),
+    rigESession.simulationTargets.boundaryRegisters.map((wall) => wall.designator).join(","),
     "ifId,idEx,exMem,memWb",
 );
 

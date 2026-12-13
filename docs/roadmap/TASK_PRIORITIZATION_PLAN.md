@@ -229,6 +229,14 @@ those first would mean doing them twice.
     fallback mapping) + `FitText.vue` auto-scaling; new
     `pipeline.showInstructionBar` toggle; load-time program snapshots
     (`simulationStore.loadedPrograms`) feed the text.
+    **Amended 2026-12-13 (`-2551`):** the visualizer no longer infers
+    stages from boundary-register values (the shipped datapath's walls
+    carry fields, not the instruction word, so the pin heuristics
+    mislabelled every stage past IF). `SimulationSession` now tracks
+    occupancy itself (`pipeline-occupancy.ts` — the "snake"): identity is
+    assigned at fetch (the PC) and moves one stage per executed cycle,
+    an asserted `rst` on a boundary wall squashes the crossing slot, and
+    the composable only maps indices to source lines.
 9. ✅ **Hover highlight + educational tooltips** (`-532`) — extends the
     existing tooltip/probe infrastructure to nets and modules.
     **Done 2026-10-31:** whole-net `setWireHover` emphasis + value/connection

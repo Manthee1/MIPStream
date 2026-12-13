@@ -2,10 +2,10 @@
 
 /**
  * Pure stage-register model: pin resolution, port-id derivation and the
- * port/evaluator factories shared by the manifest, the config editor and the
- * simulator's stage visualizer. No Vue / Konva runtime imports — the headless
- * engine check rig consumes this file directly (its `manifest` types are
- * erased at build time).
+ * port/evaluator factories shared by the manifest, the config editor and
+ * the session's flush detection (`RESET_PORT_ID`). No Vue / Konva runtime
+ * imports — the headless engine check rig consumes this file directly (its
+ * `manifest` types are erased at build time).
  */
 import { clampWiringBits } from "../wiring-logic";
 import type { ModuleEvaluators, PortDefinition } from "../../types/manifest";
@@ -130,11 +130,6 @@ export function registerInputPortId(pin: RegisterPin): string {
 /** Output port id of a pin: the `main` pin keeps the legacy `q`. */
 export function registerOutputPortId(pin: RegisterPin): string {
   return pin.id === MAIN_PIN_ID ? "q" : `q_${pin.id}`;
-}
-
-/** Output port ids in pin order (the `main` pin's `q` included wherever it sits). */
-export function registerOutputPortIds(config: RegisterPinsConfig): string[] {
-  return resolveRegisterPins(config).map(registerOutputPortId);
 }
 
 /** Human name of a pin: the user label, "D" for `main`, else the id. */

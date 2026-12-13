@@ -10,13 +10,6 @@ export interface LoadedProgramSnapshot {
     pcLineMap: number[];
     /** Source lines at load time (index by `line - 1`; LF-normalized). */
     sourceLines: string[];
-    /**
-     * The program's assembled instruction words, flattened from the entry's
-     * imem images in image order (exact for the standard single-imem mapping;
-     * region-split programs order by image). Lets the stage visualizer
-     * recognize registers that latch the encoded instruction word itself.
-     */
-    instructionWords: number[];
 }
 
 /**

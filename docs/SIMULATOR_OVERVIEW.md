@@ -48,7 +48,7 @@ Governs the visual feedback strip rendered above the primary hardware diagram to
 * **Stage Naming:** Custom naming fields for each individual stage.
 * **Instruction Display Toggle:** Global switch to enable or disable the top instruction visualization bar.
 * **Start Stage Boundary:** Option specifying which stage begins tracking and decoding the human-readable assembly string (handling topologies where initial stages perform pre-fetch operations prior to instruction identity resolution).
-* **Internal Tagging:** Internal simulator state tags stage registers dynamically to track which instruction is currently executing or scheduled to execute at each stage boundary.
+* **Internal Tagging:** The session records which instruction sits in which stage: identity is assigned at fetch (the PC) and moves one stage per executed clock cycle, and a boundary register's synchronous reset squashes the crossing slot. Occupancy is bookkeeping at fetch time — never inferred from datapath values.
 
 #### Assembler & Editor-Memory Mapping
 

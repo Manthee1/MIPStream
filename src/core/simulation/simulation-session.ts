@@ -2,6 +2,8 @@
 
 import type { SimulationEngine } from "@/core/engine/engine";
 import type { WordMemoryState } from "@/shared/manifests/word-memory";
+import { RESET_PORT_ID } from "@/shared/manifests/register/logic";
+import { PipelineOccupancy, STAGE_BUBBLE } from "./pipeline-occupancy";
 import { applyLoadPlan } from "./program-loader";
 import type { LoadPlan, LoadReport, SimulationStatus, SimulationTargets } from "./types";
 
@@ -37,16 +39,29 @@ import type { LoadPlan, LoadReport, SimulationStatus, SimulationTargets } from "
  * writeback commits on the edge entering cycle k+1, so final states and
  * cycle counts stay exact (one instruction per cycle for a single-cycle
  * datapath).
+ *
+ * Pipeline occupancy: when constructed with a stage count, the session also
+ * records which instruction index sits in which stage — identity is
+ * assigned at fetch (the PC, `>>> 2`, bounded by the plan's instruction
+ * count) and every token advances one stage per executed cycle, so an
+ * instruction the netlist never fetched can never appear. A boundary wall
+ * whose synchronous `rst` input was asserted at an edge squashes the token
+ * crossing into it (the platform's flush primitive). Stalls need no rule:
+ * a held PC re-mints the same index. `advance()` batch runs advance the
+ * occupancy inside the loop, so no fetch is ever missed between frames.
  */
 export class SimulationSession {
     readonly engine: SimulationEngine;
     private readonly targets: SimulationTargets;
     private plan: LoadPlan | null = null;
     private statusValue: SimulationStatus = "unloaded";
+    /** Per-stage instruction occupancy, null when the netlist tracks no pipeline. */
+    private readonly occupancy: PipelineOccupancy | null;
 
-    constructor(engine: SimulationEngine, targets: SimulationTargets) {
+    constructor(engine: SimulationEngine, targets: SimulationTargets, pipelineStages = 0) {
         this.engine = engine;
         this.targets = targets;
+        this.occupancy = pipelineStages > 0 ? new PipelineOccupancy(pipelineStages) : null;
     }
 
     // ------------------------------------------------------------------ reads
@@ -67,6 +82,17 @@ export class SimulationSession {
     /** Scan targets the session was built from (imem/dmem/PC designators). */
     get simulationTargets(): SimulationTargets {
         return this.targets;
+    }
+
+    /**
+     * Tracked pipeline occupancy: the instruction index sitting in each
+     * stage (STAGE_BUBBLE = -1 for an empty or squashed slot), advanced once
+     * per executed clock cycle. Empty when the session tracks no pipeline;
+     * shorter than the UI's stage list when the architecture changed since
+     * (readers treat missing stages as empty).
+     */
+    get stageOccupancy(): readonly number[] {
+        return this.occupancy?.stages ?? [];
     }
 
     /** Source snapshots of the loaded editors — the restart staleness check. */
@@ -99,6 +125,9 @@ export class SimulationSession {
         this.engine.settle();
         this.plan = plan;
         this.statusValue = "paused";
+        // Fresh program: instruction 0 sits in the first stage, the pipe behind
+        // it empty (the settle presents the fetch without executing it).
+        this.occupancy?.reset(this.fetchIndex());
         return { ok: true, loadErrors: [] };
     }
 
@@ -191,10 +220,46 @@ export class SimulationSession {
             this.statusValue = "finished";
             return;
         }
+        // Pre-edge: a wall's asserted `rst` squashes the token crossing it.
+        const squashed = this.occupancy !== null ? this.flushedStages() : [];
         this.engine.step();
+        if (this.occupancy !== null) {
+            this.occupancy.advance(this.fetchIndex(), squashed);
+        }
         if (this.isHalted() && this.pipelineDrained()) {
             this.statusValue = "finished";
         }
+    }
+
+    /**
+     * Boundary stages receiving a squashed token at the upcoming edge: the
+     * managed walls whose synchronous `rst` input is asserted right now.
+     * Walls without a reset port (or with it unconnected, which binds to
+     * the constant-zero rail) never squash.
+     */
+    private flushedStages(): number[] {
+        const squashed: number[] = [];
+        for (const wall of this.targets.boundaryRegisters) {
+            if (wall.stageIndex < 0) continue;
+            if (this.engine.getPortValue(wall.designator, RESET_PORT_ID) === 1) {
+                squashed.push(wall.stageIndex + 1);
+            }
+        }
+        return squashed;
+    }
+
+    /**
+     * Instruction index at the fetch position (the instruction the current
+     * PC will present to the first stage), or STAGE_BUBBLE when there is no
+     * program / no PC or the PC ran past the program — never a fabricated
+     * index.
+     */
+    private fetchIndex(): number {
+        if (this.plan === null || this.targets.pcDesignator === null) return STAGE_BUBBLE;
+        const pc = this.engine.getPortValue(this.targets.pcDesignator, "q");
+        if (pc === null) return STAGE_BUBBLE;
+        const index = pc >>> 2;
+        return index < this.plan.instructionCount ? index : STAGE_BUBBLE;
     }
 
     /**
@@ -208,8 +273,8 @@ export class SimulationSession {
      * instruction-word slot by the template convention.
      */
     private pipelineDrained(): boolean {
-        for (const designator of this.targets.boundaryRegisters) {
-            const value = this.engine.getPortValue(designator, "q");
+        for (const wall of this.targets.boundaryRegisters) {
+            const value = this.engine.getPortValue(wall.designator, "q");
             if (value !== null && value !== 0) return false;
         }
         return true;
