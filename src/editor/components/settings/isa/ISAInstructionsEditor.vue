@@ -106,7 +106,9 @@ function setInstructionType(index: number, type: string): void {
         </n-text>
       </div>
       <n-button size="tiny" dashed @click="addInstruction">
-        <template #icon><n-icon :size="14"><IconPlus /></n-icon></template>
+        <template #icon><n-icon :size="14">
+            <IconPlus />
+          </n-icon></template>
         Add instruction
       </n-button>
     </div>
@@ -121,31 +123,25 @@ function setInstructionType(index: number, type: string): void {
           Mnemonic
         </th>
         <th class="border border-border-color px-1.5 py-1 text-left w-20">Type</th>
-        <th
-          v-for="field in isa.fields"
-          :key="field.field"
-          class="border border-border-color px-1 py-1 text-center w-12"
-          :title="`${field.label} · ${field.bits} bits`"
-        >
+        <th v-for="field in isa.fields" :key="field.field" class="border border-border-color px-1 py-1 text-center w-12"
+          :title="`${field.label} · ${field.bits} bits`">
           <span class="block truncate font-mono">{{ field.field }}</span>
         </th>
-        <th class="border border-border-color px-1.5 py-1 text-left w-[19rem]">Operands</th>
-        <th class="border border-border-color px-1.5 py-1 text-left min-w-[10rem]">Description</th>
+        <th class="border border-border-color px-1.5 py-1 text-left w-100  min-w-20">Operands</th>
+        <th class="border border-border-color px-1.5 py-1 text-left w-50 min-w-20">Description</th>
       </template>
       <template #body>
         <tr v-for="(instruction, index) in isa.instruction_set_config" :key="index">
           <td class="sticky left-0 z-10 bg-surface border border-border-color p-1">
             <div class="flex items-center gap-1">
-              <n-input
-                size="small"
-                class="flex-1 font-mono"
-                :value="instruction.mnemonic"
-                @update:value="(value: string) => (instruction.mnemonic = value.trim())"
-              />
+              <n-input size="small" class="flex-1 font-mono" :value="instruction.mnemonic"
+                @update:value="(value: string) => (instruction.mnemonic = value.trim())" />
               <n-popconfirm @positive-click="removeInstruction(index)">
                 <template #trigger>
                   <n-button size="tiny" quaternary type="error">
-                    <n-icon :size="14"><IconTrash /></n-icon>
+                    <n-icon :size="14">
+                      <IconTrash />
+                    </n-icon>
                   </n-button>
                 </template>
                 Remove "{{ instruction.mnemonic || '(unnamed)' }}"?
@@ -153,56 +149,28 @@ function setInstructionType(index: number, type: string): void {
             </div>
           </td>
           <td class="border border-border-color p-1">
-            <n-select
-              size="small"
-              :value="instruction.type ?? null"
-              :options="typeOptions"
-              placeholder="—"
-              @update:value="(value: string | number | null) => value !== null && setInstructionType(index, String(value))"
-            />
+            <n-select size="small" :value="instruction.type ?? null" :options="typeOptions" placeholder="—"
+              @update:value="(value: string | number | null) => value !== null && setInstructionType(index, String(value))" />
           </td>
-          <td
-            v-for="field in isa.fields"
-            :key="field.field"
-            class="border border-border-color p-1 text-center"
-          >
-            <n-tag
-              v-if="operandIndexFor(instruction, field.field) >= 0"
-              size="small"
-              :bordered="false"
-              class="font-mono"
-              :title="`Set by operand ${operandIndexFor(instruction, field.field) + 1}`"
-            >
+          <td v-for="field in isa.fields" :key="field.field" class="border border-border-color p-1 text-center">
+            <n-tag v-if="operandIndexFor(instruction, field.field) >= 0" size="small" :bordered="false"
+              class="font-mono" :title="`Set by operand ${operandIndexFor(instruction, field.field) + 1}`">
               #{{ operandIndexFor(instruction, field.field) + 1 }}
             </n-tag>
-            <n-input-number
-              v-else
-              size="small"
-              class="w-full"
-              clearable
-              :show-button="false"
-              :min="0"
-              :max="widthMask(field.bits)"
-              :disabled="!isFieldEnabled(instruction, field.field)"
-              :placeholder="
-                inheritedValue(instruction, field.field) !== undefined
-                  ? String(inheritedValue(instruction, field.field))
-                  : '—'
-              "
-              :value="instruction.field_values?.[field.field]"
-              @update:value="(value: number | null) => setFieldValue(instruction, field.field, value)"
-            />
+            <n-input-number v-else size="small" class="w-full min-w-15" clearable :show-button="false" :min="0"
+              :max="widthMask(field.bits)" :disabled="!isFieldEnabled(instruction, field.field)" :placeholder="inheritedValue(instruction, field.field) !== undefined
+                ? String(inheritedValue(instruction, field.field))
+                : '—'
+                " :value="instruction.field_values?.[field.field]"
+              @update:value="(value: number | null) => setFieldValue(instruction, field.field, value)" />
           </td>
-          <td class="border border-border-color p-1 w-[19rem]">
+          <td class="border border-border-color p-1 w-100 min-w-20">
             <ISAOperandList :operands="instruction.operands" :field-options="fieldOptions" />
           </td>
-          <td class="border border-border-color p-1 min-w-[10rem]">
-            <n-input
-              size="small"
-              placeholder="Description"
+          <td class="border border-border-color p-1 w-50 min-w-20">
+            <n-input size="small" :resizable="false" type="textarea" placeholder="Description"
               :value="instruction.description ?? ''"
-              @update:value="(value: string) => (instruction.description = value)"
-            />
+              @update:value="(value: string) => (instruction.description = value)" />
           </td>
         </tr>
       </template>

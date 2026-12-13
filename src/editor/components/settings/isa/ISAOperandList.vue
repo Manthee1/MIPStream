@@ -63,48 +63,38 @@ function add(): void {
 
 <template>
   <div class="flex flex-col gap-1">
-    <div v-for="(operand, index) in operands" :key="index" class="flex flex-wrap items-center gap-1">
+    <div v-for="(operand, index) in operands" :key="index" class="flex flex-nowrap items-center gap-1">
       <n-text depth="3" class="w-4 shrink-0 text-right text-[10px] tabular-nums">
         #{{ index + 1 }}
       </n-text>
-      <n-select
-        size="small"
-        class="w-20 shrink-0"
-        :consistent-menu-width="false"
-        :value="operand[0]"
-        :options="fieldOptions"
-        @update:value="(value: string | number | null) => value !== null && setField(index, String(value))"
-      />
-      <n-select
-        size="small"
-        class="w-[6.5rem] shrink-0"
-        :consistent-menu-width="false"
-        :value="operand[1] ?? 'raw_value'"
+      <n-select size="small" class="" :consistent-menu-width="false" :value="operand[0]" :options="fieldOptions"
+        @update:value="(value: string | number | null) => value !== null && setField(index, String(value))" />
+      <n-select size="small" class="" :consistent-menu-width="false" :value="operand[1] ?? 'raw_value'"
         :options="FIELD_KIND_OPTIONS"
-        @update:value="(value: string | number | null) => value !== null && setKind(index, String(value) as field_types)"
-      />
-      <n-select
-        v-if="(operand[1] ?? 'raw_value') === 'memory_address'"
-        size="small"
-        class="w-20 shrink-0"
-        :consistent-menu-width="false"
-        placeholder="base reg"
-        :value="operand[2] ?? null"
-        :options="fieldOptions"
-        @update:value="(value: string | number | null) => setBase(index, value === null ? null : String(value))"
-      />
+        @update:value="(value: string | number | null) => value !== null && setKind(index, String(value) as field_types)" />
+      <n-select v-if="(operand[1] ?? 'raw_value') === 'memory_address'" size="small" class=""
+        :consistent-menu-width="false" placeholder="base reg" :value="operand[2] ?? null" :options="fieldOptions"
+        @update:value="(value: string | number | null) => setBase(index, value === null ? null : String(value))" />
       <n-button size="tiny" quaternary :disabled="index === 0" @click="move(index, -1)">
-        <n-icon :size="12"><IconArrowUp /></n-icon>
+        <n-icon :size="12">
+          <IconArrowUp />
+        </n-icon>
       </n-button>
       <n-button size="tiny" quaternary :disabled="index === operands.length - 1" @click="move(index, 1)">
-        <n-icon :size="12"><IconArrowDown /></n-icon>
+        <n-icon :size="12">
+          <IconArrowDown />
+        </n-icon>
       </n-button>
       <n-button size="tiny" quaternary type="error" @click="remove(index)">
-        <n-icon :size="12"><IconTrash /></n-icon>
+        <n-icon :size="12">
+          <IconTrash />
+        </n-icon>
       </n-button>
     </div>
     <n-button size="tiny" quaternary :disabled="fieldOptions.length === 0" @click="add">
-      <template #icon><n-icon :size="12"><IconPlus /></n-icon></template>
+      <template #icon><n-icon :size="12">
+          <IconPlus />
+        </n-icon></template>
       Add operand
     </n-button>
   </div>

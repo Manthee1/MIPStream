@@ -94,22 +94,9 @@ const memoryOptions = computed(() =>
 </script>
 
 <template>
-  <n-modal
-    v-model:show="show"
-    :auto-focus="false"
-    :mask-closable="false"
-    close-on-esc
-  >
-    <n-card
-      class="w-[min(1000px,94vw)]"
-      title="Architecture Settings"
-      :bordered="false"
-      size="small"
-      role="dialog"
-      closable
-      content-style="padding: 0"
-      @close="show = false"
-    >
+  <n-modal v-model:show="show" :auto-focus="false" :mask-closable="false" close-on-esc>
+    <n-card class="w-[min(1900px,94vw)]!" title="Architecture Settings" :bordered="false" size="small" role="dialog"
+      closable content-style="padding: 0" @close="show = false">
       <template #header-extra>
         <n-text depth="3" class="text-xs">{{ projectStore.currentProject?.architecture?.name }}</n-text>
       </template>
@@ -125,27 +112,17 @@ const memoryOptions = computed(() =>
           <n-scrollbar ref="scrollbar" class="h-full" :on-scroll="scheduleSpy">
             <div class="p-5 flex flex-col gap-5">
               <PipelineSettings v-if="activePage === 'pipeline'" :configuration="draft" />
-              <EditorSettings
-                v-else-if="activePage === 'program-editors'"
-                :editors="editorDraft"
-                :configuration="draft"
-              />
-              <AssemblerSettings
-                v-else-if="activePage === 'program-assembler'"
-                :configuration="draft"
-                :editor-options="editorOptions"
-                :memory-options="memoryOptions"
-              />
+              <EditorSettings v-else-if="activePage === 'program-editors'" :editors="editorDraft"
+                :configuration="draft" />
+              <AssemblerSettings v-else-if="activePage === 'program-assembler'" :configuration="draft"
+                :editor-options="editorOptions" :memory-options="memoryOptions" />
               <ISASettings v-else :configuration="draft" />
             </div>
           </n-scrollbar>
         </div>
       </div>
 
-      <div
-        v-if="warnings.length > 0"
-        class="mt-2 px-5 pt-2 border-t border-border-color flex flex-col gap-0.5"
-      >
+      <div v-if="warnings.length > 0" class="mt-2 px-5 pt-2 border-t border-border-color flex flex-col gap-0.5">
         <n-text v-for="warning in warnings" :key="warning" type="warning" class="text-xs">
           {{ warning }}
         </n-text>
