@@ -5,6 +5,7 @@ import type { Extension, Text } from '@codemirror/state';
 import { assemble } from '@/core/assembler';
 import type { AssemblerConfig } from '@/shared/types/isa';
 import type { AssemblerDiagnostic } from '@/shared/utils/errors';
+import { liveAssemblyField, setLiveAssembly } from './live-assembly';
 
 /**
  * Maps one assembler diagnostic (1-based line, 0-based columns — the shared
@@ -27,11 +28,18 @@ export function toCodeMirrorDiagnostic(doc: Text, diag: AssemblerDiagnostic): Di
  * is the as-you-type view of the same contract.
  */
 export function assemblyLinter(config: AssemblerConfig): Extension {
-  return linter(
-    (view) =>
-      assemble(view.state.doc.toString(), config).diagnostics.map((diag) =>
-        toCodeMirrorDiagnostic(view.state.doc, diag),
-      ),
-    { delay: 400 },
-  );
+  return [
+    liveAssemblyField,
+    linter(
+      (view) => {
+        const result = assemble(view.state.doc.toString(), config);
+        // Share the pass — the status bar and the encoding gutter read the
+        // field instead of assembling again. Runs from the linter's
+        // debounce timeout, never mid-update.
+        view.dispatch({ effects: setLiveAssembly.of(result) });
+        return result.diagnostics.map((diag) => toCodeMirrorDiagnostic(view.state.doc, diag));
+      },
+      { delay: 400 },
+    ),
+  ];
 }

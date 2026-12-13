@@ -32,6 +32,10 @@ let compiledRevision = -1;
 let frameRequestId: number | null = null;
 let lastFrameTime = 0;
 let cycleDebt = 0;
+/** Resolved breakpoint instruction indices (fetch stream), null when none. */
+let breakpointIndices: Set<number> | null = null;
+/** One-shot run-to-cursor target instruction index, null when inactive. */
+let runToIndex: number | null = null;
 
 /** Compile source: the live designer document when a canvas is mounted, the
  *  stored architecture otherwise. */
@@ -112,6 +116,16 @@ function sourcesChanged(): boolean {
   return editors.some((entry) => loaded.get(entry.id) !== entry.sourceCode);
 }
 
+/**
+ * True when any mapped editor's source changed since the program was
+ * loaded — the paused/running program is stale (F5 re-assembles before
+ * running; the editor shows a "modified" chip). False when nothing is
+ * loaded. Read-side export of the restart check.
+ */
+export function programIsStale(): boolean {
+    return sourcesChanged();
+}
+
 // Any committed architecture edit invalidates the compiled engine and the
 // loaded program — the next control call recompiles fresh. The load-time
 // pcLineMaps and memory attributions go stale with the program.
@@ -139,6 +153,12 @@ function stopLoop(): void {
   cycleDebt = 0;
 }
 
+/** Instruction index at the fetch position, or null when no program/PC. */
+function fetchInstructionIndex(): number | null {
+  const pc = getProgramCounter();
+  return pc === null ? null : (pc >>> 2);
+}
+
 /** One animation frame of continuous execution: N engine steps, never Vue-driven. */
 function runFrame(now: number): void {
   frameRequestId = null;
@@ -158,13 +178,32 @@ function runFrame(now: number): void {
   if (cycles > frameBudget) cycles = frameBudget;
   cycleDebt -= cycles;
 
-  activeSession.advance(cycles);
+  if ((breakpointIndices !== null || runToIndex !== null) && cycles > 0) {
+    // Breakpoints armed: step cycle-by-cycle so a break can't be skipped at
+    // speed. The fetch index is sampled before each tick — a breakpoint (or
+    // the run-to-cursor target) pauses before its instruction executes.
+    for (let i = 0; i < cycles; i++) {
+      const index = fetchInstructionIndex();
+      if (index !== null && (breakpointIndices?.has(index) === true || runToIndex === index)) {
+        runToIndex = null;
+        pauseProgram();
+        break;
+      }
+      activeSession.advance(1);
+      if (activeSession.status !== "running") break;
+    }
+  } else {
+    activeSession.advance(cycles);
+  }
   store.setCycleCount(activeSession.cycleCount);
   store.setStageOccupancy([...activeSession.stageOccupancy]);
 
-  // The program finished: stop by itself and report the completion cycle.
-  if (activeSession.status === "finished") {
-    store.setHaltedAtCycle(activeSession.cycleCount);
+  // The program halted (finished) or a breakpoint paused it — don't
+  // reschedule a frame.
+  if (activeSession.status !== "running") {
+    if (activeSession.status === "finished") {
+      store.setHaltedAtCycle(activeSession.cycleCount);
+    }
     return;
   }
 
@@ -207,8 +246,32 @@ function reportLoad(built: BuiltPlan, ok: boolean, loadErrors: string[]): boolea
   }
   store.setLoadedPrograms(programs);
   store.setLoadedMemoryPrograms(memoryPrograms);
+  resolveBreakpoints();
   mirrorSession();
   return ok;
+}
+
+/**
+ * Resolves the store's per-editor breakpoints into instruction indices on
+ * the fetch stream (the first loaded program — the halt-detection
+ * convention's primary program). Re-computed on every successful load so
+ * line → index stays fresh.
+ */
+function resolveBreakpoints(): void {
+  const store = useSimulationStore();
+  const programs = store.loadedPrograms;
+  const primaryEditorId = Object.keys(programs)[0];
+  const map = primaryEditorId === undefined ? undefined : programs[primaryEditorId]?.pcLineMap;
+  const lines = primaryEditorId === undefined ? undefined : store.breakpoints[primaryEditorId];
+
+  breakpointIndices = null;
+  if (map === undefined || lines === undefined || lines.length === 0) return;
+  const lineSet = new Set(lines);
+  const indices = new Set<number>();
+  map.forEach((line, index) => {
+    if (lineSet.has(line)) indices.add(index);
+  });
+  breakpointIndices = indices.size > 0 ? indices : null;
 }
 
 /**
@@ -223,18 +286,22 @@ export function loadProgram(): boolean {
   if (!built || !session) return false;
 
   stopLoop();
+  runToIndex = null;
   const report = session.load(built.plan);
   return reportLoad(built, report.ok, report.loadErrors);
 }
 
 /**
- * Start Program: resume when paused; otherwise assemble, load and run the
- * current source (spec: "assembles/loads code and immediately begins").
+ * Start Program: resume a paused session whose source is unchanged;
+ * otherwise assemble, load and run the current source (spec:
+ * "assembles/loads code and immediately begins"). A paused program whose
+ * source drifted since the load re-assembles first — F5 never runs stale
+ * code (the same reload contract as Restart).
  */
 export function startProgram(): boolean {
   if (!ensureCompiled() || !session) return false;
 
-  if (session.status !== "paused" && session.status !== "running") {
+  if (session.status !== "running" && (session.status !== "paused" || sourcesChanged())) {
     const built = buildCurrentPlan();
     if (!built) return false;
     const report = session.load(built.plan);
@@ -264,6 +331,7 @@ export function pauseProgram(): boolean {
 export function stopProgram(): boolean {
   if (!session?.stop()) return false;
   stopLoop();
+  runToIndex = null;
   mirrorSession();
   return true;
 }
@@ -346,6 +414,25 @@ export function getProgramCounter(): number | null {
 }
 
 /**
+ * Run to Cursor: one-shot breakpoint on a source line, then start. Resolves
+ * the line against the fetch stream's `pcLineMap` and clears itself when
+ * hit. False when the line has no instruction.
+ */
+export function runToLine(line: number): boolean {
+  const store = useSimulationStore();
+  const programs = store.loadedPrograms;
+  const primaryEditorId = Object.keys(programs)[0];
+  const map = primaryEditorId === undefined ? undefined : programs[primaryEditorId]?.pcLineMap;
+  if (map === undefined) return false;
+  const index = map.indexOf(line);
+  if (index < 0) return false;
+  runToIndex = index;
+  const ok = startProgram();
+  if (!ok) runToIndex = null;
+  return ok;
+}
+
+/**
  * Component-facing simulation API. All engine mutation funnels through the
  * module-scope functions above; the store mirrors status for the UI.
  */
@@ -357,6 +444,8 @@ export function useSimulation() {
     stopProgram,
     stepProgram,
     restartProgram,
+    programIsStale,
+    runToLine,
     ensureCompiled,
     getEngine,
   };

@@ -12,7 +12,8 @@ import { EditorState } from "@codemirror/state";
 import { MIPS_ASSEMBLER_CONFIG } from "@/config/isa-presets";
 import { assemble } from "@/core/assembler";
 import { buildAssemblyParser } from "./assembly-parser";
-import { findLabelDefinitions } from "./assembly-navigation";
+import { classifyLabels, findLabelDefinitions } from "./assembly-navigation";
+import { resolveCompletionSlot } from "./operand-slots";
 import { toCodeMirrorDiagnostic } from "./assembly-lint";
 import {
     currentInstructionField,
@@ -20,6 +21,12 @@ import {
     setStageInstructionLines,
     stageInstructionField,
 } from "./instruction-highlight";
+import { liveAssemblyField, setLiveAssembly } from "./live-assembly";
+import { buildHoverInfo } from "./assembly-hover";
+import { buildEncodingLines, formatWord } from "./encoding-gutter";
+import { toggleLine } from "./breakpoints";
+import { formatAssembly } from "./assembly-format";
+import { readEditorSettings } from "./editor-settings";
 import { ensureStageHighlightStyles, stageByInstruction, stageColor } from "@/shared/utils/stage-highlight";
 
 /** Node process API — only the SSR-built smoke bundle actually executes it. */
@@ -290,6 +297,93 @@ check(
 
 stageState = stageState.update({ effects: setStageInstructionLines.of([]) }).state;
 check("stage highlight: empty clears", stageState.field(stagesField).size, 0);
+
+// ---------------------------------------------------- live assembly field
+
+const LIVE_DOC = ".text\n  add $t1, $t1, $t2\n";
+const liveResult = assemble(LIVE_DOC, MIPS_ASSEMBLER_CONFIG);
+let liveState = EditorState.create({ doc: LIVE_DOC, extensions: [liveAssemblyField] });
+check("live assembly: starts null", liveState.field(liveAssemblyField) === null, true);
+
+liveState = liveState.update({ effects: setLiveAssembly.of(liveResult) }).state;
+check("live assembly: result lands", liveState.field(liveAssemblyField) === liveResult, true);
+check("live assembly: carries the instruction count", liveState.field(liveAssemblyField)?.instructions.length, 1);
+
+// Unrelated transactions keep the last result (the status bar and the
+// encoding gutter must not blank between lint passes).
+liveState = liveState.update({ changes: { from: 0, insert: "\n" } }).state;
+check("live assembly: survives edits", liveState.field(liveAssemblyField) === liveResult, true);
+
+// ------------------------------------------------ completion slot analysis
+
+check("slot: empty line is statement", resolveCompletionSlot("", 0).kind, "statement");
+check("slot: mnemonic prefix is statement", resolveCompletionSlot("  ad", 4).kind, "statement");
+check("slot: label prefix carries mnemonic", resolveCompletionSlot("loop: ad", 8).mnemonic, "ad");
+const spacedSlot = resolveCompletionSlot("add ", 4);
+check("slot: space after mnemonic is operand", spacedSlot.kind, "operand");
+check("slot: operand slot 0 without comma", spacedSlot.slotIndex, 0);
+check("slot: comma advances the slot", resolveCompletionSlot("add $t1,", 8).slotIndex, 1);
+check("slot: mnemonic is lowercased", resolveCompletionSlot("ADD $t1,", 8).mnemonic, "add");
+check("slot: directive line keeps the directive mnemonic", resolveCompletionSlot(".word 1, ", 9).mnemonic, ".word");
+check("slot: comment swallows the caret", resolveCompletionSlot("add $t1 ; hi", 9).kind, "comment");
+check("slot: code before the comment still resolves", resolveCompletionSlot("add $t1 ; hi", 8).kind, "operand");
+
+// ------------------------------------------------------------ label classes
+
+const LABELS_DOC = ".data\nvalue: .word 1\n.text\nstart:\n  add $t1, $t2\nend:\n  halt\n";
+check("labels: text section labels", classifyLabels(LABELS_DOC).text.join(","), "start,end");
+check("labels: data section labels", classifyLabels(LABELS_DOC).data.join(","), "value");
+const LABELS_DEFAULT = "early:\n  nop\n.data\nlater: .word 2\n";
+check("labels: pre-directive defaults to text", classifyLabels(LABELS_DEFAULT).text.join(","), "early");
+check("labels: pre-directive defaults to text (data)", classifyLabels(LABELS_DEFAULT).data.join(","), "later");
+
+// ---------------------------------------------------------------- hover docs
+
+const HOVER_DOC = ".data\nvalue: .word 5\n.text\nstart:\n  add $t0, $t1, $t2\n  beq $t0, $t1, start\n";
+const hoverMnemonic = buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  add $t0, $t1, $t2", 3);
+check("hover: mnemonic title", hoverMnemonic?.title, "add");
+check("hover: mnemonic template row", hoverMnemonic?.rows[0], "operands: rd, rs, rt");
+check("hover: mnemonic encoding present", hoverMnemonic?.encoding !== undefined, true);
+check("hover: register role", buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  add $t0, $t1, $t2", 8)?.title.startsWith("$t0") ?? false, true);
+check("hover: register documentation", (buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  add $t0, $t1, $t2", 8)?.rows.length ?? 0) > 0, true);
+check("hover: hex literal conversions", buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  .word 0x10", 9)?.rows[0], "decimal 16");
+check("hover: label definition line", buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  beq $t0, $t1, start", 19)?.rows[0], "defined at line 4");
+check("hover: directive documentation", buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "value: .word 5", 9)?.title, ".word");
+check("hover: separator hovers nothing", buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  add $t0, $t1", 10), null);
+check("hover: operand identifier prefers labels", buildHoverInfo(MIPS_ASSEMBLER_CONFIG, HOVER_DOC, "  beq $t0, $t1, start", 19)?.title, "start — label");
+
+// ---------------------------------------------------------- encoding gutter
+
+const ENC_DOC = ".text\n  add $t1, $t1, $t2\n  foo $t0\n";
+const encResult = assemble(ENC_DOC, MIPS_ASSEMBLER_CONFIG);
+const encLines = buildEncodingLines(encResult, 3);
+check("encoding: skips diagnostic lines", encLines.map((entry) => entry.line).join(","), "2");
+check("encoding: formatWord pads to the word width", formatWord(0x1234, 8), "0x00001234");
+check(
+    "encoding: formatWord matches the live result",
+    formatWord(encLines[0].word, 8),
+    `0x${encLines[0].word.toString(16).toUpperCase().padStart(8, "0")}`,
+);
+
+// --------------------------------------------------------------- breakpoints
+
+check("breakpoints: toggle adds", toggleLine([], 3).join(","), "3");
+check("breakpoints: toggle removes", toggleLine([3], 3).join(","), "");
+check("breakpoints: toggle sorts", toggleLine([5, 1], 3).join(","), "1,3,5");
+
+// -------------------------------------------------------------------- format
+
+check("format: instruction indentation + comma spacing", formatAssembly("add $t1,$t2,$t3"), "  add $t1, $t2, $t3");
+check("format: label at column 0", formatAssembly("loop:\n  add $t1, $t2"), "loop:\n  add $t1, $t2");
+check("format: directive at column 0", formatAssembly(".data\nx: .word 1,2"), ".data\nx: .word 1, 2");
+check("format: comment separated", formatAssembly("add $t1, $t2 ; hi"), "  add $t1, $t2  ; hi");
+
+// ----------------------------------------------------------------- settings
+
+check("settings: defaults apply", readEditorSettings({}).fontSize, 12.5);
+check("settings: overrides apply", readEditorSettings({ editorFontSize: 16, editorTabSize: 4 }).tabSize, 4);
+check("settings: wrong type falls back", readEditorSettings({ editorFontSize: "big" }).fontSize, 12.5);
+check("settings: insertSpaces toggles", readEditorSettings({ editorInsertSpaces: false }).insertSpaces, false);
 
 // --------------------------------------------------------------------- exit
 

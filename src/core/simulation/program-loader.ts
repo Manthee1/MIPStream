@@ -6,8 +6,7 @@ import type { SimulationEngine } from "@/core/engine/engine";
 import type { WordMemoryState } from "@/shared/manifests/word-memory";
 import type { ArchitectureConfiguration } from "@/shared/types/architecture";
 import type { ProjectEditor } from "@/shared/types/project";
-import type { AssemblerDiagnostic } from "@/shared/utils/errors";
-import type { BoundaryRegisterTarget, LoadPlan, LoadPlanEntry, SimulationTargets } from "./types";
+import type { BoundaryRegisterTarget, EditorDiagnostic, LoadPlan, LoadPlanEntry, SimulationTargets } from "./types";
 
 /**
  * Program loading — the "Load Program" row of the SIMULATOR_OVERVIEW §4
@@ -92,7 +91,7 @@ export interface BuiltPlan {
 export function buildLoadPlan({ configuration, editors, targets }: LoadPlanInput): BuiltPlan {
     const entries: LoadPlanEntry[] = [];
     const loadErrors: string[] = [];
-    const assemblerDiagnostics: AssemblerDiagnostic[] = [];
+    const assemblerDiagnostics: EditorDiagnostic[] = [];
     let instructionCount = 0;
 
     for (const mapping of configuration.assembler.mappings) {
@@ -103,7 +102,9 @@ export function buildLoadPlan({ configuration, editors, targets }: LoadPlanInput
         }
 
         const result = assemble(editor.sourceCode, configuration.isa);
-        assemblerDiagnostics.push(...result.diagnostics);
+        // Editor attribution: each editor's diagnostics strip shows its own
+        // rows first and groups the other mapped editors' below them.
+        assemblerDiagnostics.push(...result.diagnostics.map((diagnostic) => ({ ...diagnostic, editorId: editor.id })));
 
         const imemImages = new Map<string, Uint32Array>();
         for (const designator of mapping.memoryModuleIds) {

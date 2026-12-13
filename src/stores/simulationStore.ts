@@ -1,8 +1,7 @@
 /** @format */
 
 import { defineStore } from "pinia";
-import type { AssemblerDiagnostic } from "@/shared/utils/errors";
-import type { SimulationStatus } from "@/core/simulation/types";
+import type { EditorDiagnostic, SimulationStatus } from "@/core/simulation/types";
 
 /** Load-time snapshot of one mapped editor's program (UI-facing bookkeeping). */
 export interface LoadedProgramSnapshot {
@@ -61,9 +60,12 @@ export const useSimulationStore = defineStore("simulation", {
     compileWarnings: [] as string[],
     /** Load-stage errors from the last program load (mapping/capacity). */
     loadErrors: [] as string[],
-    /** Typed assembler diagnostics from the last program load (line + column
-     *  range — the CodeMirror lint contract; rendered by the Phase 4 UI). */
-    assemblerDiagnostics: [] as AssemblerDiagnostic[],
+    /**
+     * Editor-attributed assembler diagnostics from the last program load
+     * (line + column range — the CodeMirror lint contract). Each editor's
+     * strip shows its own rows first, the other mapped editors' grouped.
+     */
+    assemblerDiagnostics: [] as EditorDiagnostic[],
     /**
      * Per-editor snapshot of every successfully loaded program (mapping
      * order — the first entry is the halt-detection convention's primary
@@ -80,6 +82,13 @@ export const useSimulationStore = defineStore("simulation", {
     loadedMemoryPrograms: {} as Record<string, LoadedMemoryProgram>,
     /** Cycle the program finished at, or null — set once per run. */
     haltedAtCycle: null as number | null,
+    /**
+     * Per-editor breakpoint lines (1-based, sorted) — in-memory editor UI
+     * state. The run loop resolves them to instruction indices through the
+     * fetch-stream program's `pcLineMap`; the editor's gutter is the render
+     * source of truth and mirrors into this store.
+     */
+    breakpoints: {} as Record<string, number[]>,
   }),
 
   actions: {
@@ -100,7 +109,7 @@ export const useSimulationStore = defineStore("simulation", {
       this.compileWarnings = warnings;
     },
 
-    setLoadReport(loadErrors: string[], assemblerDiagnostics: AssemblerDiagnostic[]) {
+    setLoadReport(loadErrors: string[], assemblerDiagnostics: EditorDiagnostic[]) {
       this.loadErrors = loadErrors;
       this.assemblerDiagnostics = assemblerDiagnostics;
     },
@@ -115,6 +124,13 @@ export const useSimulationStore = defineStore("simulation", {
 
     setHaltedAtCycle(cycle: number | null) {
       this.haltedAtCycle = cycle;
+    },
+
+    setBreakpoints(editorId: string, lines: number[]) {
+      this.breakpoints = {
+        ...this.breakpoints,
+        [editorId]: [...lines].sort((a, b) => a - b),
+      };
     },
   },
 });

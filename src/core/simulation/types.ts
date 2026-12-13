@@ -44,6 +44,15 @@ export interface BoundaryRegisterTarget {
     stageIndex: number;
 }
 
+/**
+ * An assembler diagnostic tagged with the mapped editor whose source
+ * produced it. Multi-editor projects: every editor's diagnostics strip
+ * consumes the plan-level report, so rows must be attributable.
+ */
+export interface EditorDiagnostic extends AssemblerDiagnostic {
+    editorId: string;
+}
+
 /** One mapping row's assembled contribution to the machine images. */
 export interface LoadPlanEntry {
     editorId: string;
@@ -77,8 +86,11 @@ export interface LoadPlan {
      * defines no operand-less `halt`, leaving PC-past-end as the only halt.
      */
     haltWord: number | null;
-    /** Every editor's assembler diagnostics — empty when all assembled clean. */
-    assemblerDiagnostics: AssemblerDiagnostic[];
+    /**
+     * Every mapped editor's assembler diagnostics, each tagged with its
+     * editor id — empty when all assembled clean.
+     */
+    assemblerDiagnostics: EditorDiagnostic[];
 }
 
 /** Result of a session `load()` attempt. */

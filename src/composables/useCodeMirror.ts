@@ -10,9 +10,10 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  type ViewUpdate,
 } from '@codemirror/view';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
+import { defaultKeymap, history, historyKeymap, indentWithTab, toggleComment } from '@codemirror/commands';
 import {
   bracketMatching,
   defaultHighlightStyle,
@@ -22,7 +23,7 @@ import {
   syntaxHighlighting,
 } from '@codemirror/language';
 import { closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { lintKeymap } from '@codemirror/lint';
 
 type Theme = 'light' | 'dark';
@@ -35,6 +36,13 @@ interface UseCodeMirrorOptions {
   /** Fires on every document change (user edit or external replacement). */
   onDocChange: (doc: string) => void;
   /**
+   * Fires on every view update (doc changes, selection moves, effects) —
+   * the host component's lightweight reactive bridge for per-view state
+   * (cursor position, live-assembly results) without owning project
+   * state. Runs after `onDocChange`.
+   */
+  onUpdate?: (update: ViewUpdate) => void;
+  /**
    * Language-specific support bundle, built once at view creation (the
    * assembly editor passes `buildAssemblySupport`). NOTE: this base list is
    * `basicSetup` minus `autocompletion()` — the support bundle owns the
@@ -46,7 +54,9 @@ interface UseCodeMirrorOptions {
 
 /**
  * `basicSetup` minus `autocompletion()` — the support bundle registers the
- * one and only completion source (an `override` source over the ISA).
+ * one and only completion source (an `override` source over the ISA) — plus
+ * the search/replace panel (top) and the Tab-indent / Ctrl-⌘-/ comment
+ * toggle bindings the basic keymaps omit.
  */
 const baseExtensions: Extension[] = [
   lineNumbers(),
@@ -65,7 +75,12 @@ const baseExtensions: Extension[] = [
   crosshairCursor(),
   highlightActiveLine(),
   highlightSelectionMatches(),
+  search({ top: true }),
   keymap.of([
+    // Tab indents (Esc-Tab still escapes focus); Ctrl/⌘+/ toggles line
+    // comments (the tokens come from the language's language data).
+    { key: 'Mod-/', run: toggleComment },
+    indentWithTab,
     ...closeBracketsKeymap,
     ...defaultKeymap,
     ...searchKeymap,
@@ -92,8 +107,11 @@ export function useCodeMirror(options: UseCodeMirrorOptions) {
   const view = shallowRef<EditorView | null>(null);
   const themeCompartment = new Compartment();
   const supportCompartment = new Compartment();
+  const settingsCompartment = new Compartment();
   /** Support bundle applied before the view existed (replayed at creation). */
   let pendingSupport: Extension[] = [];
+  /** Settings extensions applied before the view existed (replayed at creation). */
+  let pendingSettings: Extension[] = [];
 
   /**
    * Initial theme read from the document element (`useTheme` applies the
@@ -145,6 +163,17 @@ export function useCodeMirror(options: UseCodeMirrorOptions) {
         color: 'var(--text-primary)',
       },
       '&.cm-focused': { outline: 'none' },
+      // Search panel (top) — the CM base theme ships light-only styling.
+      '.cm-panel': {
+        backgroundColor: 'var(--bg-surface)',
+        color: 'var(--text-primary)',
+      },
+      '.cm-panel input, .cm-panel button': {
+        backgroundColor: 'var(--bg-surface)',
+        color: 'var(--text-primary)',
+        border: '1px solid var(--border-color)',
+        borderRadius: '0',
+      },
       '.cm-current-instruction': {
         backgroundColor: dark ? 'rgba(245, 158, 11, 0.18)' : 'rgba(245, 158, 11, 0.15)',
         boxShadow: 'inset 2px 0 0 var(--color-warning)',
@@ -168,10 +197,12 @@ export function useCodeMirror(options: UseCodeMirrorOptions) {
           baseExtensions,
           themeCompartment.of(editorTheme(initialDark)),
           supportCompartment.of(pendingSupport),
+          settingsCompartment.of(pendingSettings),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
               options.onDocChange(update.state.doc.toString());
             }
+            options.onUpdate?.(update);
           }),
         ],
       }),
@@ -216,6 +247,15 @@ export function useCodeMirror(options: UseCodeMirrorOptions) {
   }
 
   /**
+   * Swaps the editor-settings extensions (font size, indentation, wrap) in
+   * place — recorded and replayed if the view does not exist yet.
+   */
+  function setSettings(extensions: Extension[]): void {
+    pendingSettings = extensions;
+    view.value?.dispatch({ effects: settingsCompartment.reconfigure(extensions) });
+  }
+
+  /**
    * Reveals and selects a 1-based line / 0-based column range (the assembler
    * diagnostics contract), centering it in the viewport.
    */
@@ -233,5 +273,5 @@ export function useCodeMirror(options: UseCodeMirrorOptions) {
     editor.focus();
   }
 
-  return { view, setDoc, setSupport, revealPosition };
+  return { view, setDoc, setSupport, setSettings, revealPosition };
 }
