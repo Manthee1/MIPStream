@@ -35,8 +35,9 @@ export function readRenderTheme(): RenderTheme {
   if (cachedTheme !== null) return cachedTheme;
 
   cachedTheme = Object.freeze({
-    bodyFill: cssVar("--bg-surface", "#ffffff"),
-    bodyStroke: cssVar("--border-color", "#334155"),
+    bodyFill: cssVar("--diagram-module-body-fill", "#ffffff"),
+    bodyStroke: cssVar("--diagram-module-border-color", "#334155"),
+    gridStroke: cssVar("--diagram-border-color", "#334155"),
     selected: cssVar("--color-primary", "#5a82d8"),
     text: cssVar("--text-primary", "#0f172a"),
     accent: cssVar("--color-primary", "#5a82d8"),

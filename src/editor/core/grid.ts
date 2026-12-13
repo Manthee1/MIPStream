@@ -103,7 +103,7 @@ export class GridManager {
     this.currentVisualStep = minorStep;
     const majorStep = minorStep * MAJOR_MULTIPLE;
 
-    const color = readRenderTheme().bodyStroke;
+    const color = readRenderTheme().gridStroke;
 
     // Render minor grid first (subtle), then major grid on top (pronounced).
     this.drawLevel(view, scale, minorStep, color, 0.15, 0.8, false);

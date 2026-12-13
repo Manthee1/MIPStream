@@ -35,6 +35,11 @@
     --text-secondary: #475569;
     --border-color: #e2e8f0;
 
+
+    --diagram-module-body-fill: #eaf1ff;
+    --diagram-module-border-color: #acb5bf;
+    --diagram-border-color: #e2e8f0;
+
     --radius-global: 0px;
 
 }
@@ -51,6 +56,9 @@
     --text-primary: #f8fafc;
     --text-secondary: #cbd5e1;
     --border-color: #334155;
+    --diagram-module-body-fill: #1e293b;
+    --diagram-module-border-color: #334155;
+    --diagram-border-color: #334155;
 }
 
 *,

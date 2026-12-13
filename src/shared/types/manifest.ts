@@ -119,6 +119,7 @@ export interface ModulePropertySchema {
 export interface RenderTheme {
   bodyFill: string;
   bodyStroke: string;
+  gridStroke: string;
   /** Highlight color for selected elements. */
   selected: string;
   text: string;
