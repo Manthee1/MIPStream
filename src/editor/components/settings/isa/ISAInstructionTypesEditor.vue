@@ -89,7 +89,7 @@ function setDefaultValue(type: InstructionTypeConfig, field: string, value: numb
         <th class="border border-border-color px-1.5 py-1 text-left">Description</th>
         <th class="border border-border-color px-1.5 py-1 text-left w-52">Fields</th>
         <th class="border border-border-color px-1.5 py-1 text-left">Default field values</th>
-        <th class="border border-border-color px-1.5 py-1 text-left">Default operands</th>
+        <th class="border border-border-color px-1.5 py-1 text-left w-[19rem]">Default operands</th>
         <th class="border border-border-color px-1.5 py-1 w-8" />
       </template>
       <template #body>
@@ -142,7 +142,7 @@ function setDefaultValue(type: InstructionTypeConfig, field: string, value: numb
               </n-text>
             </div>
           </td>
-          <td class="border border-border-color p-1">
+          <td class="border border-border-color p-1 w-[19rem]">
             <ISAOperandList :operands="operandsOf(type)" :field-options="fieldOptions" />
           </td>
           <td class="border border-border-color text-center">
