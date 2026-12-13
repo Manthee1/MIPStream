@@ -27,6 +27,7 @@ Tags: `feat` `simulator`
 
 #### Feat: Show output port labels
 <!-- id: task-1792877672095-87 -->
+<!-- done-note: Done (2026-12-13): every signal output pin now draws its name right-aligned beside the pin inside the body — the register's Q-label convention (`addBodyText`, theme text, 6-unit inset from the pin, 40-unit width, y −5), replacing the earlier hand-patched attempt (misindented block, off-convention y −6, dead opcode/CU-label experiments) with clean constants and a proper doc comment. The label is the port's own (`signal.label ?? signal.id` from `generatePorts`), so the Inspector's signal list and the canvas always agree; hover tooltips keep the bit-width detail. Verified via `vue-tsc` + `npm run engine:check` (the draw path stays un-rigged, matching the register/mux precedent). -->
 Make the name/label of each control unit signal visible so a user doesn't need to hover over a port to see its name.
 Tags: `control-unit` `designer` `fix`
 
