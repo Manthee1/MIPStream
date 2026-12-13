@@ -11,7 +11,8 @@
     "assembler:check": "vite build --config vite.assembler-check.config.ts && node .assembler-check/assembler-smoke.js",
     "language:check": "vite build --config vite.language-check.config.ts && node .language-check/language-smoke.js",
     "simulation:check": "vite build --config vite.simulation-check.config.ts && node .simulation-check/simulation-smoke.js",
-    "check": "npm run engine:check && npm run assembler:check && npm run language:check && npm run simulation:check"
+    "bit-ranges:check": "vite build --config vite.bit-ranges-check.config.ts && node .bit-ranges-check/bit-ranges-smoke.js",
+    "check": "npm run engine:check && npm run assembler:check && npm run language:check && npm run simulation:check && npm run bit-ranges:check"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
