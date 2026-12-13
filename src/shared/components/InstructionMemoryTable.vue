@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /** @format */
-import { computed, h } from "vue";
-import { NDataTable, type DataTableColumns } from "naive-ui";
+
+import { computed, h, ref, watch } from "vue";
+import { NDataTable, type DataTableColumns, type DataTableInst } from "naive-ui";
 
 interface MemoryRow {
   index: number;
@@ -27,16 +28,28 @@ const props = defineProps<{
   stageNames?: string[];
   /** Host sampling counter — bumped whenever the engine updates state. */
   revision?: number;
+  /** Instruction index currently at fetch — the auto-scroll target. */
+  fetchIndex?: number | null;
+  /** Auto-follow the fetched instruction (disabled by a manual scroll). */
+  follow?: boolean;
 }>();
 
 const hexDigits = computed(() => Math.max(1, Math.ceil(props.bitWidth / 4)));
 
 /** Compact rows + wide horizontal padding so columns breathe when room allows. */
 const density = {
-  thPaddingSmall: "4px 14px",
-  tdPaddingSmall: "1px 14px",
-  lineHeight: "18px",
+  thPaddingSmall: "3px 14px",
+  tdPaddingSmall: "0 14px",
+  lineHeight: "16px",
+  borderColor: "transparent",
+  thColor: "transparent",
+  thFontWeight: "600",
 };
+
+/** Muted, uppercase column header label. */
+function head(label: string): ReturnType<typeof h> {
+  return h("span", { class: "text-[10px] uppercase tracking-wider text-secondary" }, label);
+}
 
 const rows = computed<MemoryRow[]>(() => {
   void props.revision;
@@ -83,36 +96,31 @@ const columns = computed<DataTableColumns<MemoryRow>>(() => {
   const hasStages = (props.stageLabels?.length ?? 0) > 0;
   const list: DataTableColumns<MemoryRow> = [
     {
-      title: "Address",
+      title: () => head("Address"),
       key: "address",
-      width: 104,
-      render: (row) => "0x" + (row.address >>> 0).toString(16).padStart(8, "0"),
+      width: 96,
+      render: (row) => h("span", { class: "font-mono text-[11px] text-secondary" }, "0x" + (row.address >>> 0).toString(16).padStart(8, "0")),
     },
     {
-      title: "Hex",
+      title: () => head("Hex"),
       key: "value",
-      width: 122,
-      render: (row) => "0x" + row.value.toString(16).padStart(hexDigits.value, "0"),
+      width: 112,
+      render: (row) => h("span", { class: "font-mono text-[11px]" }, "0x" + row.value.toString(16).padStart(hexDigits.value, "0")),
     },
     {
-      title: "Line",
-      key: "line",
-      width: 52,
-      align: "right",
-      render: (row) => (row.line > 0 ? String(row.line) : ""),
-    },
-    {
-      title: "Code",
+      title: () => head("Code"),
       key: "code",
-      minWidth: 180,
-      render: (row) => h("span", { class: "font-mono text-sm" }, row.code),
+      minWidth: 160,
+      ellipsis: { tooltip: true },
+      render: (row) =>
+        h("span", { class: "font-mono text-[11px]" }, row.line > 0 ? `#${row.line}: ${row.code}` : row.code),
     },
   ];
   if (hasStages) {
     list.push({
-      title: "Stage",
+      title: () => head("Stage"),
       key: "stage",
-      width: 84,
+      width: 64,
       align: "right",
       render: (row) => renderStageMark(row.index),
     });
@@ -140,11 +148,27 @@ const rowPropsFor = computed(() => {
     };
   };
 });
+
+// ------------------------------------------------------------- auto-scroll
+
+const tableRef = ref<DataTableInst | null>(null);
+
+/** Keep the fetch instruction in view while following. */
+watch(
+  () => [props.fetchIndex, props.follow] as const,
+  () => {
+    if (props.follow !== true) return;
+    const index = props.fetchIndex;
+    if (index === null || index === undefined || index < 0) return;
+    tableRef.value?.scrollTo({ index, position: "top" });
+  },
+);
 </script>
 
 <template>
   <div class="h-full bg-surface">
     <n-data-table
+      ref="tableRef"
       :columns="columns"
       :data="rows"
       :row-props="rowPropsFor"
@@ -152,7 +176,7 @@ const rowPropsFor = computed(() => {
       size="small"
       :bordered="false"
       virtual-scroll
-      :min-row-height="22"
+      :min-row-height="18"
       flex-height
       class="h-full"
     />

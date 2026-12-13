@@ -62,8 +62,8 @@ function toConfig(working: ControlWorkingConfig): ControlConfig {
  * Local working copy. Edits mutate it and the whole config is emitted on
  * every committed change; the applied config flows back only as a new prop
  * for a *different* instance (the host remounts the editor per designator).
- * Cell inputs are uncontrolled (default-value + change), mirroring
- * WordMemoryTable, so typing never re-renders mid-edit.
+ * Cell inputs are uncontrolled (default-value + change), so typing never
+ * re-renders mid-edit.
  */
 const working = ref<ControlWorkingConfig>(toWorking(props.config));
 
