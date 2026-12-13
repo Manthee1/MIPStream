@@ -1,9 +1,11 @@
 /** @format */
 
 import Konva from 'konva';
-import { DesignerConfig, EditorTool, EditorMode, ViewportState, PlacementState, Point } from './types';
+import { DesignerConfig, EditorTool, EditorMode, ViewportState, PlacementState, Point, ViewportTransform } from './types';
 import { GridManager, GRID_UNIT } from './grid';
 import { EventManager } from './events';
+import { pointerScenePosition, screenToScene } from './pointer';
+import { clampZoom, DEFAULT_ZOOM, fitTransform, stagePositionFor } from './viewport';
 import { ContextTracker, ShortcutManager } from './keyboard';
 import { PlacementManager } from './placement';
 import {
@@ -20,7 +22,7 @@ import type { NetEndpoint, SerializedNet, NetBranch, NetStyle } from '@/shared/t
 import { isSameEndpoint, netDrivingInput } from '@/shared/utils/netlist';
 import type { GridSettings, ArchitectureConfiguration } from '@/shared/types/architecture';
 import type { ProjectEditor } from '@/shared/types/project';
-import { closestPointOnPolyline, rectsIntersect, SceneRect } from '@/shared/utils/geometry';
+import { closestPointOnPolyline, rectsIntersect, unionRects, SceneRect } from '@/shared/utils/geometry';
 import { composeNetPath, composeNetPathVerbatim } from './render/orthogonal-path';
 import {
   createWireNode,
@@ -91,6 +93,12 @@ export class SchematicDesigner {
   private netCounter = 0;
   private placement: PlacementState | null = null;
 
+  /**
+   * Viewport resolver waiting for the canvas to gain a non-zero size (Golden
+   * Layout sizes panels after Vue mounts them) — applied by handleResize.
+   */
+  private pendingViewport: (() => ViewportTransform | null) | null = null;
+
   /** True while a saved architecture is being restored (not a user edit). */
   private loading = false;
 
@@ -156,6 +164,7 @@ export class SchematicDesigner {
     // Event + shortcut wiring
     this.eventManager = new EventManager(this.stage, {
       onViewportChange: () => this.notifyViewportChange(),
+      onPointerMove: () => this.notifyPointerMove(),
       onResize: () => this.handleResize(),
       // Viewer mode owns the primary button (nodes aren't draggable there) —
       // left-drag pans, mirroring the right-button pan of editor mode.
@@ -1452,6 +1461,9 @@ export class SchematicDesigner {
     this.netCounter = 0;
     const warnings = this.loadArchitecture(arch, { resetHistory: true });
 
+    // A wholesale replacement is a new diagram: show all of it.
+    this.fitToContent();
+
     // Marks the project unsaved and bumps the revision — without recording
     // history (loading suppresses notifications); lint already ran in load.
     this.config.onDocumentChange?.();
@@ -1992,11 +2004,9 @@ export class SchematicDesigner {
 
   /** Pans the viewport so the given scene point sits at the canvas center. */
   private centerOnScene(x: number, y: number): void {
-    const scale = this.stage.scaleX();
-    this.stage.position({
-      x: this.stage.width() / 2 - x * scale,
-      y: this.stage.height() / 2 - y * scale,
-    });
+    this.stage.position(
+      stagePositionFor({ centerX: x, centerY: y, zoom: this.stage.scaleX() }, this.stage.width(), this.stage.height())
+    );
     this.notifyViewportChange();
   }
 
@@ -2013,12 +2023,98 @@ export class SchematicDesigner {
 
   // ---------------------------------------------------------------- viewport
 
+  /**
+   * Live viewport telemetry for the status bar: the grid-snapped scene point
+   * under the cursor (null once the pointer leaves the canvas) and the zoom
+   * factor. Never the raw stage offset — that value grows towards the
+   * top-left while panning, which is exactly the mirrored readout the status
+   * bar must not show.
+   */
   public getViewportState(): ViewportState {
+    const pointer = this.eventManager.isPointerInside()
+      ? pointerScenePosition(this.stage)
+      : null;
     return {
-      x: this.stage.x(),
-      y: this.stage.y(),
       zoom: this.stage.scaleX(),
+      cursorX: pointer === null ? null : GridManager.snap(pointer.x, GRID_UNIT),
+      cursorY: pointer === null ? null : GridManager.snap(pointer.y, GRID_UNIT),
     };
+  }
+
+  /**
+   * Scene-space bounds of every module and wire on the canvas — including
+   * their labels and strokes — or null on an empty canvas. Client rects are
+   * taken relative to the logic layer, so the stage transform never leaks
+   * into scene coordinates.
+   */
+  public getContentBounds(): SceneRect | null {
+    const rects: SceneRect[] = [];
+    for (const node of this.moduleNodes.values()) {
+      rects.push(node.getClientRect({ relativeTo: this.logicLayer }));
+    }
+    for (const wire of this.wireNodes.values()) {
+      rects.push(wire.getClientRect({ relativeTo: this.logicLayer }));
+    }
+    return unionRects(rects);
+  }
+
+  /**
+   * Zooms and pans so every module and wire is visible: fitted with a pixel
+   * margin and never magnified past 1:1. An empty canvas centres the scene
+   * origin at 100% instead.
+   */
+  public fitToContent(): void {
+    this.requestViewport(() => {
+      const bounds = this.getContentBounds();
+      if (!bounds) return { zoom: DEFAULT_ZOOM, centerX: 0, centerY: 0 };
+      return fitTransform(bounds, this.stage.width(), this.stage.height());
+    });
+  }
+
+  /** Applies a remembered viewport (zoom clamped to the interactive range). */
+  public applyViewport(transform: ViewportTransform): void {
+    this.requestViewport(() => ({ ...transform }));
+  }
+
+  /** The current viewport, or null while the canvas has no size. */
+  public getViewport(): ViewportTransform | null {
+    if (this.stage.width() === 0 || this.stage.height() === 0) return null;
+    const center = screenToScene(
+      { x: this.stage.width() / 2, y: this.stage.height() / 2 },
+      this.stage.x(),
+      this.stage.y(),
+      this.stage.scaleX()
+    );
+    return { zoom: this.stage.scaleX(), centerX: center.x, centerY: center.y };
+  }
+
+  /**
+   * Sets the viewport now, or holds the resolver until the canvas first has
+   * a non-zero size (Golden Layout sizes panels after Vue mounts them), so
+   * a freshly loaded diagram is never fitted against a zero-size stage.
+   */
+  private requestViewport(resolve: () => ViewportTransform | null): void {
+    if (this.stage.width() > 0 && this.stage.height() > 0) {
+      this.pendingViewport = null;
+      const transform = resolve();
+      if (transform) this.applyViewportTransform(transform);
+      return;
+    }
+    this.pendingViewport = resolve;
+  }
+
+  /** Writes a transform onto the stage (zoom clamped) and re-renders the grid. */
+  private applyViewportTransform(transform: ViewportTransform): void {
+    const zoom = clampZoom(transform.zoom);
+    this.stage.scale({ x: zoom, y: zoom });
+    this.stage.position(
+      stagePositionFor(
+        { centerX: transform.centerX, centerY: transform.centerY, zoom },
+        this.stage.width(),
+        this.stage.height()
+      )
+    );
+    this.notifyViewportChange();
   }
 
   // --------------------------------------------------------------- lifecycle
@@ -2027,7 +2123,20 @@ export class SchematicDesigner {
     const container = this.config.container;
     this.stage.width(container.offsetWidth);
     this.stage.height(container.offsetHeight);
-    this.gridManager.render();
+
+    if (this.pendingViewport && this.stage.width() > 0 && this.stage.height() > 0) {
+      // A viewport requested before the canvas had a size applies now — its
+      // apply path re-renders the grid as part of the notification.
+      const resolve = this.pendingViewport;
+      this.pendingViewport = null;
+      this.requestViewport(resolve);
+      return;
+    }
+
+    // Route through notifyViewportChange: the grid only covers the visible
+    // scene rectangle, so a panel resize must re-render it (and refresh the
+    // status bar's readouts along the way).
+    this.notifyViewportChange();
   }
 
   /**
@@ -2091,6 +2200,15 @@ export class SchematicDesigner {
   private notifyViewportChange(): void {
     // The grid only covers the visible scene rectangle: re-render on pan/zoom.
     this.gridManager.render();
+    this.notifyPointerMove();
+  }
+
+  /**
+   * Emits viewport telemetry for a pointer-only change (move / leave): the
+   * same state as a pan or zoom, but WITHOUT re-rendering the grid — this
+   * fires on every mouse move.
+   */
+  private notifyPointerMove(): void {
     if (this.config.onViewportChange) {
       this.config.onViewportChange(this.getViewportState());
     }

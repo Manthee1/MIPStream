@@ -1143,7 +1143,26 @@ The stage is never Konva-draggable: panning is a manual right-button drag
 handled by `EventManager`, which leaves the left button free for module drags
 and marquee selection. Wheel input zooms around the cursor; resize is
 forwarded to the stage and re-renders the grid. Viewport changes are reported
-through `onViewportChange` to the status bar.
+through `onViewportChange` to the status bar, which displays the grid-snapped
+scene coordinate of the cursor as `X n Y n` (`—` while the pointer is outside
+the canvas) and the zoom level; pointer moves are reported through the same
+callback without re-rendering the grid.
+
+Viewport maths lives in the pure `viewport.ts` module: the interactive zoom
+range (`MIN_ZOOM`–`MAX_ZOOM`, shared with the wheel handler), the
+centre-to-stage-position inverse of `screenToScene`, and `fitTransform`. A
+freshly mounted canvas shows the whole document: `SchematicEditor` requests a
+fit around the union of every module and wire's client rect — a fixed pixel
+margin, zoom clamped so a small diagram is never magnified past 1:1 — or the
+scene origin centred at 100% on an empty canvas. The request is deferred
+inside the designer until the stage first has a non-zero size, because Golden
+Layout sizes panels after Vue mounts them. Each perspective's canvas
+additionally remembers its last viewport in-session through
+`viewport-bridge.ts` (keyed by project and mode, the clipboard bridge's
+module-memory pattern) and restores it when the perspective is re-entered; a
+reload forgets it and falls back to fit, and an architecture import drops the
+entries and `replaceArchitecture` re-fits. The status bar's Fit button
+re-fits at any time in both perspectives.
 
 ### 6.13 Lint integration and click-to-focus
 

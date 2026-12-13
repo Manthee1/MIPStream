@@ -6,6 +6,7 @@ import { useProjectStore } from "../stores/projectStore";
 import { useUIStore } from "../stores/UIStore";
 import { getActiveDesigner, requestArchitectureSnapshot } from "../editor/core/designer-bridge";
 import { bumpDocumentRevision } from "../editor/core/selection-bridge";
+import { forgetViewports } from "../editor/core/viewport-bridge";
 import { serializeArchitecture } from "../shared/serialization";
 import { ensureConfiguration } from "../config/default-configuration";
 import {
@@ -164,6 +165,11 @@ export function useArchitectureTransfer() {
       current.modules = modules;
       current.nets = nets;
     });
+
+    // The diagram was replaced wholesale: drop this project's remembered
+    // viewports so no perspective re-opens pointing at the old content.
+    const projectId = projectStore.currentProject?.id;
+    if (projectId) forgetViewports(projectId);
 
     const designer = getActiveDesigner();
     if (designer) {

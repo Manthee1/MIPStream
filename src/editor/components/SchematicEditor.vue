@@ -6,6 +6,7 @@ import { setActiveDesigner } from '../core/designer-bridge';
 import { setSelection, bumpDocumentRevision } from '../core/selection-bridge';
 import { setProblems, clearProblems } from '../core/problems-bridge';
 import { EditorTool, EditorMode, ViewportState, PlacementState } from '../core/types';
+import { rememberViewport, recallViewport } from '../core/viewport-bridge';
 import type { GridSettings } from '@/shared/types/architecture';
 import { useProjectStore } from '@/stores/projectStore';
 import { syncLiveArchitecture } from '@/composables/useProjectSave';
@@ -29,7 +30,7 @@ const projectStore = useProjectStore();
 const message = useMessage();
 
 const activeTool = ref<EditorTool>('select');
-const viewport = ref<ViewportState>({ x: 0, y: 0, zoom: 1 });
+const viewport = ref<ViewportState>({ zoom: 1, cursorX: null, cursorY: null });
 const placement = ref<PlacementState | null>(null);
 const isRouting = ref(false);
 const gridSettings = ref<GridSettings>({ ...DEFAULT_GRID_SETTINGS });
@@ -111,6 +112,15 @@ onMounted(() => {
     if (warnings.length > 0) console.warn('Architecture restored with warnings:', warnings);
   }
 
+  // Initial viewport: the last one this diagram instance showed this session,
+  // else a fit around the whole diagram (the origin centred at 100% when the
+  // canvas is empty). Applied immediately, or deferred inside the designer
+  // until the canvas first has a non-zero size.
+  const projectId = projectStore.currentProject?.id;
+  const remembered = projectId ? recallViewport(projectId, props.mode) : null;
+  if (remembered) instance.applyViewport(remembered);
+  else instance.fitToContent();
+
   // Expose the designer to app-level flows (e.g. Ctrl+S save).
   setActiveDesigner(instance);
 
@@ -128,6 +138,12 @@ onBeforeUnmount(() => {
   // switch (and the simulation engine) sees the live document, not the last
   // save. The project is marked unsaved; persistence stays on explicit save.
   if (documentDirty) syncLiveArchitecture();
+
+  // Remember the last viewport of this diagram instance for the next mount
+  // (in-session only — a reload falls back to the fitted perspective).
+  const projectId = projectStore.currentProject?.id;
+  const transform = designer?.getViewport();
+  if (projectId && transform) rememberViewport(projectId, props.mode, transform);
 
   setActiveDesigner(null);
   setSelection([]);

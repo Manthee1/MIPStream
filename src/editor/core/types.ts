@@ -9,9 +9,23 @@ export type EditorTool = 'select' | 'wire' | 'place' | 'delete';
 export type EditorMode = 'viewer' | 'editor';
 
 export interface ViewportState {
-  x: number;
-  y: number;
+  /** Current zoom factor (stage scale). */
   zoom: number;
+  /** Grid-snapped scene coordinate under the cursor; null outside the canvas. */
+  cursorX: number | null;
+  cursorY: number | null;
+}
+
+/**
+ * Resolution-independent viewport: the scene point under the canvas centre
+ * plus the zoom factor. Stored instead of raw stage pixels because the
+ * Design and Simulate canvases are sized differently — a viewport captured
+ * in one panel size must apply cleanly to the other.
+ */
+export interface ViewportTransform {
+  zoom: number;
+  centerX: number;
+  centerY: number;
 }
 
 /** Active "Select & Place" preview state attached to the cursor. */

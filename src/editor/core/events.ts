@@ -3,10 +3,17 @@
 import Konva from 'konva';
 import { Point } from './types';
 import { isTextEntryTarget } from './keyboard';
+import { MIN_ZOOM, MAX_ZOOM } from './viewport';
 
 export interface EventManagerOptions {
   /** Fired whenever the viewport (pan/zoom) changes. */
   onViewportChange: () => void;
+  /**
+   * Fired when the pointer moves within the canvas container or leaves it.
+   * Emits WITHOUT re-rendering anything — the status bar recomputes the
+   * cursor's scene position from the live stage transform.
+   */
+  onPointerMove?: () => void;
   /** Fired when the host container should re-sync its size. */
   onResize: () => void;
   /**
@@ -36,7 +43,7 @@ interface PanState {
  *   default left-button Konva drag). In viewer mode — where nothing else uses
  *   the primary button — left-mouse drag pans too (`canPanWithPrimary`).
  * - Context menu: right-mouse long-press without movement.
- * - Zoom: wheel, centered on the cursor, clamped between 0.1x and 5x.
+ * - Zoom: wheel, centered on the cursor, clamped between MIN_ZOOM and MAX_ZOOM.
  */
 export class EventManager {
   private readonly stage: Konva.Stage;
@@ -47,6 +54,8 @@ export class EventManager {
   private contextMenuStart: Point | null = null;
   private panState: PanState | null = null;
   private altPressed = false;
+  /** True while the pointer is inside the canvas container. */
+  private pointerInside = false;
 
   /**
    * Tracks Alt key presses on the window. Alt is the bypass modifier for
@@ -88,7 +97,7 @@ export class EventManager {
     };
 
     const newScale = e.evt.deltaY < 0 ? oldScale * scaleBy : oldScale / scaleBy;
-    const clampedScale = Math.max(0.1, Math.min(5, newScale));
+    const clampedScale = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, newScale));
 
     this.stage.scale({ x: clampedScale, y: clampedScale });
     this.stage.position({
@@ -150,6 +159,9 @@ export class EventManager {
   };
 
   private readonly mouseMoveHandler = (event: MouseEvent) => {
+    this.pointerInside = true;
+    this.options.onPointerMove?.();
+
     if (this.panState && (event.buttons & (this.panState.button === 0 ? 1 : 2)) !== 0) {
       // Button drag: pan the viewport 1:1 with the cursor.
       this.stage.position({
@@ -178,6 +190,17 @@ export class EventManager {
     }
   };
 
+  /** Clears pointer-inside state when the cursor leaves the canvas. */
+  private readonly mouseLeaveHandler = () => {
+    this.pointerInside = false;
+    this.options.onPointerMove?.();
+  };
+
+  /** True while the pointer is inside the canvas container. */
+  public isPointerInside(): boolean {
+    return this.pointerInside;
+  }
+
   private attached = false;
 
   constructor(stage: Konva.Stage, options: EventManagerOptions) {
@@ -197,6 +220,7 @@ export class EventManager {
     this.container.addEventListener('mousedown', this.mouseDownHandler);
     this.container.addEventListener('mousemove', this.mouseMoveHandler);
     this.container.addEventListener('mouseup', this.mouseUpHandler);
+    this.container.addEventListener('mouseleave', this.mouseLeaveHandler);
 
     window.addEventListener('keydown', this.altKeyDownHandler);
     window.addEventListener('keyup', this.altKeyUpHandler);
@@ -219,11 +243,13 @@ export class EventManager {
 
     this.clearContextMenuTimer();
     this.panState = null;
+    this.pointerInside = false;
 
     this.container.removeEventListener('contextmenu', this.contextMenuHandler);
     this.container.removeEventListener('mousedown', this.mouseDownHandler);
     this.container.removeEventListener('mousemove', this.mouseMoveHandler);
     this.container.removeEventListener('mouseup', this.mouseUpHandler);
+    this.container.removeEventListener('mouseleave', this.mouseLeaveHandler);
 
     window.removeEventListener('keydown', this.altKeyDownHandler);
     window.removeEventListener('keyup', this.altKeyUpHandler);

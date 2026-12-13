@@ -122,3 +122,21 @@ export function rectsIntersect(a: SceneRect, b: SceneRect): boolean {
     a.y + a.height > b.y
   );
 }
+
+/** Smallest rectangle containing every given rect, or null when none. */
+export function unionRects(rects: SceneRect[]): SceneRect | null {
+  if (rects.length === 0) return null;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const rect of rects) {
+    minX = Math.min(minX, rect.x);
+    minY = Math.min(minY, rect.y);
+    maxX = Math.max(maxX, rect.x + rect.width);
+    maxY = Math.max(maxY, rect.y + rect.height);
+  }
+
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
