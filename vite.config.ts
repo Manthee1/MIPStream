@@ -56,11 +56,7 @@ export default defineConfig({
 		return plugins;
 	})(),
 
-	// Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-	//
-	// 1. prevent vite from obscuring rust errors
-	clearScreen: false,
-	// 2. tauri expects a fixed port, fail if that port is not available
+	// Fixed dev port: predictable local URLs; fail fast if it is taken.
 	server: {
 		port: 1420,
 		strictPort: true,
