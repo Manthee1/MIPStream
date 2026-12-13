@@ -51,27 +51,12 @@ Tags: `feat` `designer` `alu`
 
 #### Feat: Architecture configuration import, export, and "save as template"
 <!-- id: task-1792838400000-14 -->
+<!-- done-note: Done (2026-11-11, minus the Electron item — blocked by the "Electron build" card; browser file IO is isolated in `src/shared/utils/file-io.ts` as the native swap point): DB v6 adds the `architecture_templates` table; "Save Architecture as Template…" (File menu → `SaveTemplateModal` + `useArchitectureTransfer`) snapshots the LIVE document (`requestArchitectureSnapshot` + `serializeArchitecture` — never lags unsaved edits, never dirties the project) into a row reusable from Create Project's new "My Templates" group (popconfirm delete on the info card). Export bundles the architecture plus the whole template table into a versioned `.miparch` JSON (`mipstream-architecture-bundle` v1, `architecture-bundle.ts` build/validate — hard-fails wrong format/newer schema/malformed shape, warns on unknown module typeIds); Import validates, names both restore effects in a confirm dialog, then replaces the template table wholesale AND the current project's architecture in place — mounted canvas: new `designer.replaceArchitecture` (clearDocument + load as the fresh undo baseline, marks unsaved + bumps the revision via the commit seam); Simulate perspective: store-only write + `bumpDocumentRevision` so the compiled session always invalidates. Imports are real mutations (project unsaved until saved); the last DB row remains the pre-import state. -->
 - [x] Add a new IndexedDB table for user-made architecture templates
 - [x] "Save as template" stores the current architecture configuration in that table
 - [x] Export produces a single file containing the architecture configuration plus all templates from that table; import restores both to the state they were in when exported
 - [ ] On Electron, expose this as "Save architecture as" / "Load architecture" backed by the local file system
-<!-- done-note: Done (2026-11-11, minus the Electron item — blocked by the "Electron build" card; browser file IO is isolated in `src/shared/utils/file-io.ts` as the native swap point): DB v6 adds the `architecture_templates` table; "Save Architecture as Template…" (File menu → `SaveTemplateModal` + `useArchitectureTransfer`) snapshots the LIVE document (`requestArchitectureSnapshot` + `serializeArchitecture` — never lags unsaved edits, never dirties the project) into a row reusable from Create Project's new "My Templates" group (popconfirm delete on the info card). Export bundles the architecture plus the whole template table into a versioned `.miparch` JSON (`mipstream-architecture-bundle` v1, `architecture-bundle.ts` build/validate — hard-fails wrong format/newer schema/malformed shape, warns on unknown module typeIds); Import validates, names both restore effects in a confirm dialog, then replaces the template table wholesale AND the current project's architecture in place — mounted canvas: new `designer.replaceArchitecture` (clearDocument + load as the fresh undo baseline, marks unsaved + bumps the revision via the commit seam); Simulate perspective: store-only write + `bumpDocumentRevision` so the compiled session always invalidates. Imports are real mutations (project unsaved until saved); the last DB row remains the pre-import state. -->
 Tags: `feat` `designer` `import-export`
-
-#### Improve Cordinates functionality
-<!-- id: task-1793271154991-190 -->
-<!-- group:  -->
-The designers cordinates are not very usable and specify the cordinates of the screen and not the mouse.
-Tags: `QoL` `designer`
-<!-- priority: low -->
-<!-- workload: easy -->
-
-#### Reorderable ports
-<!-- id: task-1794387089367-246 -->
-<!-- group:  -->
-Make ports reorderable any many modules like the stage registers, control unit, bit spliter...
-<!-- done-note: Done (2026-11-11): every list-driven manifest gained up/down reorder in its Inspector editor via the new pure `moveItem` helper (`src/shared/utils/move-array-item.ts`, the `moveStage` pattern generalized) — control-unit signals (ports + opcode-table columns follow), splitter outputs and merger inputs (canvas pins and the jumper-board stacks follow; `out_<id>`/`in_<id>` ids stable, so no net is ever rewired). The stage register was rewritten main-pin-free (`register/logic.ts`): port ids are now id-based — the pin id'd `main` derives the classic `d`/`q` wherever it sits, everything else `d_<id>`/`q_<id>` — so pins reorder AND delete freely (`pins: []` is a valid pin-less register; `addRectBody` gained a zero-port body guard, the stage visualizer early-nulls empty registers). Legacy configs (no `pins` key) still resolve to the single main@bitWidth shape byte-identically; the pipelined template's boundary pins were renamed `instr`→`main` (labels kept) so the halt drain / visualizer `q` reads are untouched (Rig E regression green). Covered headlessly by `npm run engine:check`: pin-less compile/step, reorder invariance per port id, non-main custom-id pins. -->
-Tags: `QoL` `designer` `stage-registers` `splitter-merger` `control-unit`
 
 #### reorderable multiplexer ports
 <!-- id: task-1794387317629-373 -->
@@ -148,6 +133,16 @@ Tags: `feat` `uiux` `simulation`
 - [x] Done (Phase 4, 2026-10-31): `SchematicViewer` hover layer restructured — port probes keep priority; otherwise the cursor resolves to a wire group (walking up to the `netId` attr) or a module group (`designator`+`typeId` attrs). Nets highlight across every segment (`setWireHover`, existing styler) and show a tooltip with the live value in hex/bin/dec (bit width from the driving source port) plus the full connection list (`source → targets`, capped at 6). Modules highlight via the new `setNodeHover` (accent stroke on `.module-body`, mirroring `setNodeDangerHover`) and show the manifest label/description first line + config summary (`managed` excluded). Both dirty-checked, cleared on leave and re-applied after theme flips.
 Tags: `feat` `mips` `uiux`
 
+#### Fix simulation view stage instruction information
+<!-- id: task-1797171867846-2551 -->
+<!-- group:  -->
+<!-- done-note: Done (2026-12-13): root cause — the visualizer guessed the stage occupants from raw boundary-register values, but the shipped datapath's walls carry fields, not the instruction word, so pin-0 sampling resolved a PC+4 (ID = the IF instruction), a NextPC field (EX = the previous instruction) and 1-bit control flags (MEM/WB = a constant line) through the loose PC/bare-index fallbacks; the branch-cycle `sw` was the IF/ID `pc4` pin resolving to the never-fetched word after it. Replaced with tracked occupancy: new pure `pipeline-occupancy.ts` ("the snake") advanced once per executed clock cycle inside `SimulationSession.tick()` — identity assigned at fetch (PC `>>> 2`, bounded by the plan's instruction count), one stage per cycle, a boundary wall's asserted `rst` squashing the crossing slot (the platform's flush primitive), a held PC naturally re-minting the stalled instruction. `useStageVisualizer` now only maps indices → source lines via `getStageOccupancy()`; `boundaryRegisters` targets carry `stageIndex`; the word-index map, PC/bare-index fallbacks, `instructionWords` snapshots and `registerOutputPortIds` (all built for the guesswork) were deleted. No new rig per the maintainer — Rig E's boundary-register assertion updated for the target shape; verified via `vue-tsc` + `simulation:check` (only the pre-existing Rig C template failure remains) and manual runs. Note for expectations: the pipelined datapath resolves branches in MEM without flushing, so the three delay-slot instructions behind a taken branch execute and are shown — truthfully. -->
+SImply put the stage instruction info is showing incorrect instructions.
+In the default MIPS architecture it shows the same instruction for both IF and ID. the previous instruction for EX and then constant NOP on MEM and WB.
+Also branching somehow puts different instructions to IF and ID at the same time - Check out the example program included in the default pipelined MIPS architecture. After the second beq reaches the mem stage, the next cycle somewhow shows the 'sw' after in the ID stage and the first add in that loop in the IF stage. I don't know how it got to sw since the architecture because of the program logic doesn't even process that instruction.
+None the less the instructions should be moved thorugh the stage info component of the diagram just like a snake, and instructions that didn't go through the diagram shouldn't be possible to show.
+Tags: `stage-registers` `fix` `simulation`
+
 ## Electron App
 
 #### Feat: Electron build
@@ -195,11 +190,39 @@ Stage registers should support a configurable number of input/output pins (input
 - [x] Done (Phase 5, 2026-11-01): pins are configurable from the Inspector via a new control-unit-style editor (`RegisterConfigEditor.vue` — uncontrolled rows, whole-config commits). Each pin is a D/Q pair with its own label + width (1–32, count capped at 16). The first pin is the main pair and keeps the legacy `d`/`q` port ids, so saved projects, existing nets and the stage visualizer load byte-identical until edited; extra pins derive `d_<id>`/`q_<id>` from a stable generated id, so deleting one only drops its own nets (reconciled by `setModuleConfig`, one undo entry). The main pin cannot be deleted while siblings exist (it would silently rewire whatever inherits `d`/`q`). Ports ride the common 20-unit pitch; the body and per-pin labels grow with the count. All port/evaluator construction lives in pure `register/logic.ts` (shared by the manifest, the editor and the visualizer) and is covered headlessly by `npm run engine:check` (multi-pin latch, per-pin width masking, legacy-shape regression).
 Tags: `feat` `designer` `stage-registers`
 
+#### Reorderable ports
+<!-- id: task-1794387089367-246 -->
+Make ports reorderable any many modules like the stage registers, control unit, bit spliter...
+<!-- done-note: Done (2026-11-11): every list-driven manifest gained up/down reorder in its Inspector editor via the new pure `moveItem` helper (`src/shared/utils/move-array-item.ts`, the `moveStage` pattern generalized) — control-unit signals (ports + opcode-table columns follow), splitter outputs and merger inputs (canvas pins and the jumper-board stacks follow; `out_<id>`/`in_<id>` ids stable, so no net is ever rewired). The stage register was rewritten main-pin-free (`register/logic.ts`): port ids are now id-based — the pin id'd `main` derives the classic `d`/`q` wherever it sits, everything else `d_<id>`/`q_<id>` — so pins reorder AND delete freely (`pins: []` is a valid pin-less register; `addRectBody` gained a zero-port body guard, the stage visualizer early-nulls empty registers). Legacy configs (no `pins` key) still resolve to the single main@bitWidth shape byte-identically; the pipelined template's boundary pins were renamed `instr`→`main` (labels kept) so the halt drain / visualizer `q` reads are untouched (Rig E regression green). Covered headlessly by `npm run engine:check`: pin-less compile/step, reorder invariance per port id, non-main custom-id pins. -->
+Tags: `QoL` `designer` `stage-registers` `splitter-merger` `control-unit`
+
+#### Improve Cordinates functionality
+<!-- id: task-1793271154991-190 -->
+The designers cordinates are not very usable and specify the cordinates of the screen and not the mouse.
+<!-- done-note: Done (2026-12-13, riding the mirrored-coordinates fix `-538`): the readout no longer shows viewport/stage values at all — the status bar reports the grid-snapped scene coordinate of the mouse as a simple `X n Y n` (`—` outside the canvas). Pointer-inside tracking lives in `EventManager` (`onPointerMove`), telemetry is computed in `SchematicDesigner.getViewportState`. -->
+Tags: `QoL` `designer`
+<!-- priority: low -->
+<!-- workload: easy -->
+
 #### Feat: Toggleable reset pin
 <!-- id: task-1792838400000-8 -->
 Add an optional reset pin on top of the stage register, togglable from configuration.
 - [x] Done (Phase 5, 2026-11-01): optional 1-bit `rst` input rendered on the top edge (mux-`sel` precedent), toggled from the same Inspector editor. Synchronous + active-high: an asserted `rst` clears every pin to 0 at the rising edge instead of latching D; left unconnected it binds to the engine's constant-zero rail and stays inert — pure manifest evaluator, zero engine changes. `useStageVisualizer` boundary sampling now falls back through every pin's output (extra pins trusted only on exact instruction-word matches, so narrow control pins can't mislabel cells). The engine rig proves latch-then-clear via a register-driven reset (reads the pre-edge value, then clears both pins while the data inputs stay driven).
 Tags: `feat` `designer` `stage-registers`
+
+### Architecture Designer
+
+#### Fix mirrored cordinates
+<!-- id: task-1797168097864-538 -->
+For some reason the cordinates in the diagram bottom bar show x and y ascending towards top left, which is precisly opposite of how it is standard. ging left should increase X and going down should increase Y while descreasing them in their respective opposite direction.
+This might potentially be a big change if more than just the display is affected, in any case everything shall work with the correct standard X and Y directions and if it doesn't it should be rewritten.
+<!-- done-note: Done (2026-12-13): the investigation found the scene model already fully standard — Konva x-right/y-down throughout (`pointerScenePosition`, `rotatePoint`, grid, manifests, serialization) — no rewrite was needed. The bottom bar was the sole offender: it printed the raw stage offset (`stage.x()`/`stage.y()`), which is the inverse of a scroll position, so the numbers grew towards the top-left. `ViewportState` was redefined from `{x, y, zoom}` to `{zoom, cursorX, cursorY}` (grid-snapped scene coordinates, null once the pointer leaves the canvas); the status bar shows just the mouse position, `X n Y n` (`—` outside the canvas) — a Center pair was added and then dropped again the same day at the maintainer's request for simplicity. Plumbing: `EventManager` tracks pointer inside/outside and fires a new `onPointerMove` (separate from `onViewportChange`, which re-renders the grid); the designer's `notifyPointerMove` emits telemetry without rendering; `handleResize` routes through `notifyViewportChange` so panel resizes re-render the grid. Closes `-190` too. `screenToScene` lives in `pointer.ts` (pure, reused by `pointerScenePosition`). -->
+- [x] Look into the extent of the incorrect mirored cordinate effects
+- [x] Fix everything to use standard cordinate orientation/direction
+Tags: `fix` `designer`
+<!-- priority: critical -->
+
+### Stage Registers
 
 #### Feat: Classic pipelined MIPS template
 <!-- id: task-1792838400000-9 -->
@@ -208,6 +231,16 @@ A classic five-stage pipelined MIPS template — real pipeline boundary register
 Tags: `feat` `designer` `stage-registers` `templates`
 
 ### Architecture Designer
+
+#### Make diagram/schematic completly visible on load
+<!-- id: task-1797166370803-132 -->
+When loading a diagram in the simulator view, when nothing is present, make the center of the canvas be in the center of the screen, and if there are modules on the canvas, ensure that the view captures every module and wire and no more.  If there are no modules just default to the already default initial perspective values. Also remember the last perspective for both views individually and ephemeraly and load them when swithching between the views so we don't always reset the diagram perspective
+<!-- done-note: Done (2026-12-13): a freshly mounted canvas now shows the whole document — `SchematicDesigner.getContentBounds()` unions every module/wire `getClientRect` and the new pure `viewport.ts` `fitTransform` sizes it (32px margin, zoom clamped to 0.1–1 so a small diagram is never magnified past 1:1); an empty canvas centres scene (0,0) at 100% so the first placement grows around the origin cross. Requests are deferred inside the designer (`pendingViewport`, applied by `handleResize`) because Golden Layout sizes panels after Vue mounts them. Each perspective's canvas remembers its last viewport in-session via `viewport-bridge.ts` (keyed by project id + mode, clipboard-style module memory — a reload forgets it and falls back to fit) and restores it on the F4 switch back; an architecture import drops both entries and the designer's `replaceArchitecture` re-fits. A Fit button (Tabler `IconZoomScan`, next to the zoom readout) re-fits in both perspectives; `MIN_ZOOM`/`MAX_ZOOM` constants replaced the hard-coded wheel clamps in `events.ts`. No automated rig per the maintainer — verified with `vue-tsc` and manual checks. -->
+- [x] Compute the fit scale and load it as the default canvas perspective
+- [x] Persist in-session perspective changes for individual diagram instances ( refreshing should default to the fit perspective)
+- [x] Add a fit button to the bottom pannel of the diagram
+- [x] Make default empty diagram perspective centered
+Tags: `feat-fix` `QoL` `designer` `uiux`
 
 #### Feat: Edit history
 <!-- id: task-1792838400000-4 -->
