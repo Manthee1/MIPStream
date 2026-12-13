@@ -1,27 +1,38 @@
 <script setup lang="ts">
 /** @format */
 
-import { NButton, NIcon, NInput, NSelect, NText } from 'naive-ui';
+import { computed } from 'vue';
+import { NButton, NIcon, NInput, NInputNumber, NPopconfirm, NSelect, NText } from 'naive-ui';
 import { IconPlus, IconTrash } from '@tabler/icons-vue';
 import type {
   AssemblerConfig,
   InstructionOperandConfig,
   InstructionTypeConfig,
-  field_types,
 } from '@/shared/types/isa';
+import SettingsTable from '../SettingsTable.vue';
+import ISAOperandList from './ISAOperandList.vue';
+
+/**
+ * ISA "Instruction types" section (task -3709): one table row per format
+ * family. Default field values render as a mini-grid — one small input per
+ * selected field (blank inherits nothing; clearing removes the default) —
+ * and default operands go through the shared ordered operand editor. No
+ * more add/remove-per-key choreography: every `size="tiny"` control is gone
+ * (Naive ships no styles for that size, which is why the old value rows
+ * never rendered).
+ */
 
 const props = defineProps<{ isa: AssemblerConfig }>();
 
-const FIELD_KIND_OPTIONS: { label: string; value: field_types }[] = [
-  { label: 'Register', value: 'register' },
-  { label: 'Raw value', value: 'raw_value' },
-  { label: 'Label absolute', value: 'label_absolute' },
-  { label: 'Label relative', value: 'label_relative' },
-  { label: 'Memory address', value: 'memory_address' },
-];
+const fieldOptions = computed(() =>
+  props.isa.fields.map((field) => ({ label: field.label || field.field, value: field.field })),
+);
 
-const fieldOptions = () =>
-  props.isa.fields.map((field) => ({ label: field.label || field.field, value: field.field }));
+/** Legacy types may lack a default_operands array — the list needs one. */
+function operandsOf(type: InstructionTypeConfig): InstructionOperandConfig[] {
+  type.default_operands ??= [];
+  return type.default_operands;
+}
 
 function addType(): void {
   props.isa.instruction_types.push({
@@ -42,31 +53,25 @@ function removeType(index: number): void {
   }
 }
 
-function addDefaultValue(type: InstructionTypeConfig): void {
+/** Default value for one field: writing sets, clearing removes. */
+function setDefaultValue(type: InstructionTypeConfig, field: string, value: number | null): void {
   type.default_field_values ??= {};
-  const first = type.fields[0] ?? props.isa.fields[0]?.field;
-  if (!first) return;
-  if (type.default_field_values[first] === undefined) type.default_field_values[first] = 0;
-}
-
-function removeDefaultValue(type: InstructionTypeConfig, field: string): void {
-  delete type.default_field_values?.[field];
-}
-
-function addDefaultOperand(type: InstructionTypeConfig): void {
-  const first = type.fields[0] ?? props.isa.fields[0]?.field;
-  if (!first) return;
-  type.default_operands ??= [];
-  type.default_operands.push([first]);
+  if (value === null) {
+    delete type.default_field_values[field];
+    return;
+  }
+  type.default_field_values[field] = value;
 }
 </script>
 
 <template>
-  <div class="flex flex-col gap-2 h-full">
-    <div class="flex items-center justify-between">
+  <div class="flex flex-col gap-3">
+    <div class="flex items-center justify-between gap-3">
       <div>
         <n-text strong class="text-sm">Instruction types</n-text>
-        <n-text depth="3" class="block text-xs">Format families (e.g. R/I/J); new instructions prefill from their defaults.</n-text>
+        <n-text depth="3" class="block text-xs">
+          Format families (e.g. R/I/J); new instructions prefill from their defaults.
+        </n-text>
       </div>
       <n-button size="tiny" dashed @click="addType">
         <template #icon><n-icon :size="14"><IconPlus /></n-icon></template>
@@ -74,118 +79,84 @@ function addDefaultOperand(type: InstructionTypeConfig): void {
       </n-button>
     </div>
 
-    <n-text v-if="isa.instruction_types.length === 0" depth="3" class="text-xs">No instruction types yet.</n-text>
+    <n-text v-if="isa.instruction_types.length === 0" depth="3" class="text-xs">
+      No instruction types yet.
+    </n-text>
 
-    <div v-else class="flex flex-col gap-2">
-      <div
-        v-for="(type, index) in isa.instruction_types"
-        :key="index"
-        class="border rounded px-2 py-1.5 flex flex-col gap-1.5"
-      >
-        <div class="flex items-center gap-2">
-          <n-input
-            size="small"
-            class="w-20 shrink-0 font-mono"
-            :value="type.type"
-            @update:value="(value: string) => (type.type = value.trim())"
-          />
-          <n-input
-            size="small"
-            class="flex-1"
-            placeholder="Description"
-            :value="type.description"
-            @update:value="(value: string) => (type.description = value)"
-          />
-          <n-button size="tiny" quaternary type="error" @click="removeType(index)">
-            <n-icon :size="14"><IconTrash /></n-icon>
-          </n-button>
-        </div>
-
-        <n-select
-          size="small"
-          multiple
-          clearable
-          placeholder="Fields used by this type"
-          :value="type.fields"
-          :options="fieldOptions()"
-          :max-tag-count="6"
-          @update:value="(value: string[]) => (type.fields = value)"
-        />
-
-        <div class="grid grid-cols-2 gap-2">
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between">
-              <n-text depth="3" class="text-[10px] uppercase tracking-widest">Default field values</n-text>
-              <n-button size="tiny" quaternary @click="addDefaultValue(type)">
-                <n-icon :size="12"><IconPlus /></n-icon>
-              </n-button>
+    <SettingsTable v-else>
+      <template #head>
+        <th class="border border-border-color px-1.5 py-1 text-left w-24">Type</th>
+        <th class="border border-border-color px-1.5 py-1 text-left">Description</th>
+        <th class="border border-border-color px-1.5 py-1 text-left w-52">Fields</th>
+        <th class="border border-border-color px-1.5 py-1 text-left">Default field values</th>
+        <th class="border border-border-color px-1.5 py-1 text-left">Default operands</th>
+        <th class="border border-border-color px-1.5 py-1 w-8" />
+      </template>
+      <template #body>
+        <tr v-for="(type, index) in isa.instruction_types" :key="index">
+          <td class="border border-border-color p-1">
+            <n-input
+              size="small"
+              class="font-mono"
+              :value="type.type"
+              @update:value="(value: string) => (type.type = value.trim())"
+            />
+          </td>
+          <td class="border border-border-color p-1">
+            <n-input
+              size="small"
+              placeholder="Register-type instruction"
+              :value="type.description"
+              @update:value="(value: string) => (type.description = value)"
+            />
+          </td>
+          <td class="border border-border-color p-1">
+            <n-select
+              size="small"
+              multiple
+              clearable
+              placeholder="Fields used by this type"
+              :value="type.fields"
+              :options="fieldOptions"
+              :max-tag-count="6"
+              @update:value="(value: string[]) => (type.fields = value)"
+            />
+          </td>
+          <td class="border border-border-color p-1">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div v-for="field in type.fields" :key="field" class="flex items-center gap-1">
+                <n-text depth="3" class="font-mono text-[10px]">{{ field }}</n-text>
+                <n-input-number
+                  size="small"
+                  class="w-16"
+                  clearable
+                  :show-button="false"
+                  placeholder="—"
+                  :min="0"
+                  :value="type.default_field_values?.[field]"
+                  @update:value="(value: number | null) => setDefaultValue(type, field, value)"
+                />
+              </div>
+              <n-text v-if="type.fields.length === 0" depth="3" class="text-[10px]">
+                Pick fields first.
+              </n-text>
             </div>
-            <div v-for="(_, field) in type.default_field_values ?? {}" :key="field" class="flex items-center gap-1">
-              <n-select
-                size="tiny"
-                class="flex-1"
-                :value="String(field)"
-                :options="fieldOptions()"
-                @update:value="(value: string | number | null) => {
-                  if (value === null) return;
-                  const next = String(value);
-                  const entries = Object.entries(type.default_field_values ?? {});
-                  const current = entries.find(([key]) => key === field)?.[1] ?? 0;
-                  type.default_field_values = Object.fromEntries(
-                    entries.filter(([key]) => key !== field).concat([[next, current]]),
-                  );
-                }"
-              />
-              <n-input-number
-                size="tiny"
-                class="w-24"
-                :show-button="false"
-                :value="type.default_field_values?.[field]"
-                @update:value="(value: number | null) => {
-                  if (value === null) return;
-                  type.default_field_values ??= {};
-                  type.default_field_values[field as string] = value;
-                }"
-              />
-              <n-button size="tiny" quaternary type="error" @click="removeDefaultValue(type, String(field))">
-                <n-icon :size="12"><IconTrash /></n-icon>
-              </n-button>
-            </div>
-          </div>
-
-          <div class="flex flex-col gap-1">
-            <div class="flex items-center justify-between">
-              <n-text depth="3" class="text-[10px] uppercase tracking-widest">Default operands</n-text>
-              <n-button size="tiny" quaternary @click="addDefaultOperand(type)">
-                <n-icon :size="12"><IconPlus /></n-icon>
-              </n-button>
-            </div>
-            <div
-              v-for="(operand, operandIndex) in type.default_operands ?? []"
-              :key="operandIndex"
-              class="flex items-center gap-1"
-            >
-              <n-select
-                size="tiny"
-                class="flex-1"
-                :value="operand[0]"
-                :options="fieldOptions()"
-                @update:value="(value: string | number | null) => value !== null && (type.default_operands![operandIndex] = [String(value), operand[1], operand[2]] as InstructionOperandConfig)"
-              />
-              <n-select
-                size="tiny"
-                class="w-28"
-                :value="operand[1] ?? 'raw_value'"
-                :options="FIELD_KIND_OPTIONS"
-                @update:value="(value: string | number | null) => value !== null && (type.default_operands![operandIndex] = [operand[0], String(value) as field_types, operand[2]] as InstructionOperandConfig)"
-              />
-              <n-button size="tiny" quaternary type="error" @click="type.default_operands?.splice(operandIndex, 1)">
-                <n-icon :size="12"><IconTrash /></n-icon>
-              </n-button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+          </td>
+          <td class="border border-border-color p-1">
+            <ISAOperandList :operands="operandsOf(type)" :field-options="fieldOptions" />
+          </td>
+          <td class="border border-border-color text-center">
+            <n-popconfirm @positive-click="removeType(index)">
+              <template #trigger>
+                <n-button size="tiny" quaternary type="error">
+                  <n-icon :size="14"><IconTrash /></n-icon>
+                </n-button>
+              </template>
+              Remove type "{{ type.type }}"? Instructions keep working but lose the link.
+            </n-popconfirm>
+          </td>
+        </tr>
+      </template>
+    </SettingsTable>
   </div>
 </template>

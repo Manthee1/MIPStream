@@ -10,12 +10,9 @@ import {
   IconRestore,
 } from '@tabler/icons-vue';
 import type { ArchitectureConfiguration } from '@/shared/types/architecture';
-import {
-  makeStageId,
-  moveStage,
-  pipelineWarnings,
-} from '@/shared/utils/pipeline-stages';
+import { makeStageId, moveStage } from '@/shared/utils/pipeline-stages';
 import { createDefaultPipelineStages } from '@/config/default-configuration';
+import SettingsTable from './SettingsTable.vue';
 
 const props = defineProps<{ configuration: ArchitectureConfiguration }>();
 
@@ -74,8 +71,6 @@ function removeStage(index: number): void {
 
 const stageOptions = () =>
   pipeline().stages.map((stage) => ({ label: stage.name || stage.id, value: stage.id }));
-
-const warnings = () => pipelineWarnings(pipeline().stages, pipeline().startStageBoundary);
 </script>
 
 <template>
@@ -121,53 +116,49 @@ const warnings = () => pipelineWarnings(pipeline().stages, pipeline().startStage
         No stages configured. Boundary registers appear on the canvas after committing stages.
       </n-text>
 
-      <div v-else class="overflow-x-auto">
-        <table class="w-full border-collapse text-xs">
-          <thead>
-            <tr>
-              <th class="border px-2 py-1 text-left w-16">Order</th>
-              <th class="border px-2 py-1 text-left w-32">Shorthand</th>
-              <th class="border px-2 py-1 text-left">Label</th>
-              <th class="border px-2 py-1 w-10" />
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="(stage, index) in configuration.pipeline.stages" :key="index">
-              <td class="border px-2 py-1">
-                <div class="flex items-center gap-1">
-                  <n-button size="tiny" quaternary :disabled="index === 0"
-                    @click="configuration.pipeline.stages = moveStage(configuration.pipeline.stages, index, -1)">
-                    <n-icon :size="14">
-                      <IconArrowUp />
-                    </n-icon>
-                  </n-button>
-                  <n-button size="tiny" quaternary :disabled="index === configuration.pipeline.stages.length - 1"
-                    @click="configuration.pipeline.stages = moveStage(configuration.pipeline.stages, index, 1)">
-                    <n-icon :size="14">
-                      <IconArrowDown />
-                    </n-icon>
-                  </n-button>
-                </div>
-              </td>
-              <td class="border px-2 py-1">
-                <n-input size="small" class="font-mono" placeholder="IF" :value="stage.id"
-                  @update:value="(value: string) => renameStageId(index, value)" />
-              </td>
-              <td class="border px-2 py-1">
-                <n-input size="small" placeholder="Instruction Fetch" :value="stage.name"
-                  @update:value="(value: string) => (stage.name = value)" />
-              </td>
-              <td class="border text-center">
-                <n-button size="tiny" quaternary type="error" @click="removeStage(index)">
+      <SettingsTable v-else>
+        <template #head>
+          <th class="border border-border-color px-2 py-1 text-left w-16">Order</th>
+          <th class="border border-border-color px-2 py-1 text-left w-32">Shorthand</th>
+          <th class="border border-border-color px-2 py-1 text-left">Label</th>
+          <th class="border border-border-color px-2 py-1 w-10" />
+        </template>
+        <template #body>
+          <tr v-for="(stage, index) in configuration.pipeline.stages" :key="index">
+            <td class="border border-border-color px-2 py-1">
+              <div class="flex items-center gap-1">
+                <n-button size="tiny" quaternary :disabled="index === 0"
+                  @click="configuration.pipeline.stages = moveStage(configuration.pipeline.stages, index, -1)">
                   <n-icon :size="14">
-                    <IconTrash />
+                    <IconArrowUp />
                   </n-icon>
                 </n-button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                <n-button size="tiny" quaternary :disabled="index === configuration.pipeline.stages.length - 1"
+                  @click="configuration.pipeline.stages = moveStage(configuration.pipeline.stages, index, 1)">
+                  <n-icon :size="14">
+                    <IconArrowDown />
+                  </n-icon>
+                </n-button>
+              </div>
+            </td>
+            <td class="border border-border-color px-2 py-1">
+              <n-input size="small" class="font-mono" placeholder="IF" :value="stage.id"
+                @update:value="(value: string) => renameStageId(index, value)" />
+            </td>
+            <td class="border border-border-color px-2 py-1">
+              <n-input size="small" placeholder="Instruction Fetch" :value="stage.name"
+                @update:value="(value: string) => (stage.name = value)" />
+            </td>
+            <td class="border border-border-color text-center">
+              <n-button size="tiny" quaternary type="error" @click="removeStage(index)">
+                <n-icon :size="14">
+                  <IconTrash />
+                </n-icon>
+              </n-button>
+            </td>
+          </tr>
+        </template>
+      </SettingsTable>
     </div>
 
     <div class="flex items-center justify-between">
@@ -180,12 +171,6 @@ const warnings = () => pipelineWarnings(pipeline().stages, pipeline().startStage
         :value="configuration.pipeline.startStageBoundary ?? null" :options="stageOptions()"
         :disabled="!configuration.pipeline.enabled || configuration.pipeline.stages.length === 0"
         @update:value="(value: string | null) => (configuration.pipeline.startStageBoundary = value ?? undefined)" />
-    </div>
-
-    <div v-if="warnings().length > 0" class="flex flex-col gap-0.5">
-      <n-text v-for="warning in warnings()" :key="warning" type="warning" class="text-xs">
-        {{ warning }}
-      </n-text>
     </div>
   </div>
 </template>

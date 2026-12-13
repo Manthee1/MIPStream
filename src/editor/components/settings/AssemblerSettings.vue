@@ -5,6 +5,7 @@ import { computed } from 'vue';
 import { NButton, NIcon, NSelect, NText } from 'naive-ui';
 import { IconBolt } from '@tabler/icons-vue';
 import type { ArchitectureConfiguration } from '@/shared/types/architecture';
+import SettingsTable from './SettingsTable.vue';
 
 export interface MemoryModuleOption {
   id: string;
@@ -128,26 +129,22 @@ const warnings = computed(() => {
       No editor sources are available yet.
     </div>
 
-    <div v-else class="overflow-x-auto">
-      <table class="w-full border-collapse text-xs">
-        <thead>
-          <tr>
-            <th class="border px-2 py-1 text-left">Editor</th>
-            <th class="border px-2 py-1 text-left">Instruction memories</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="editor in editorOptions" :key="editor.value">
-            <td class="border px-2 py-1 whitespace-nowrap">{{ editor.label }}</td>
-            <td class="border px-2 py-1">
-              <n-select size="small" multiple clearable placeholder="Not assembled" :value="getMemoryIds(editor.value)"
-                :options="memorySelectOptions" :max-tag-count="3"
-                @update:value="(value: string[]) => setEditorTargets(editor.value, value)" />
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    <SettingsTable v-else>
+      <template #head>
+        <th class="border border-border-color px-2 py-1 text-left">Editor</th>
+        <th class="border border-border-color px-2 py-1 text-left">Instruction memories</th>
+      </template>
+      <template #body>
+        <tr v-for="editor in editorOptions" :key="editor.value">
+          <td class="border border-border-color px-2 py-1 whitespace-nowrap">{{ editor.label }}</td>
+          <td class="border border-border-color px-2 py-1">
+            <n-select size="small" multiple clearable placeholder="Not assembled" :value="getMemoryIds(editor.value)"
+              :options="memorySelectOptions" :max-tag-count="3"
+              @update:value="(value: string[]) => setEditorTargets(editor.value, value)" />
+          </td>
+        </tr>
+      </template>
+    </SettingsTable>
 
     <div v-if="warnings.length > 0" class="flex flex-col gap-0.5">
       <n-text v-for="warning in warnings" :key="warning" type="warning" class="text-xs">
