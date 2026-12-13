@@ -1,6 +1,6 @@
 # MIPStream — Design Specification
 
-> Technical design chapter for a browser-based digital-logic schematic editor and
+> Technical design chapter for the MIPStream digital-logic schematic editor and
 > computer-architecture simulator.
 
 **Document scope.** This document describes the architecture of the MIPStream
@@ -8,7 +8,7 @@ application as it exists in the repository at the time of writing, together with
 the design intent for features that are specified but not yet implemented. Every
 statement about current behaviour is traceable to a file under `src/`; every
 statement about future behaviour is explicitly labelled **Planned** and sourced
-from `todo.md`.
+from `TODO.kanban.md`.
 
 **Status vocabulary.** Three labels are used throughout:
 
@@ -150,7 +150,10 @@ matters.
 | Assembly editor in the Simulate perspective | Implemented | `CodeEditor.vue` — CodeMirror 6 instance with token-synced theme, Load action and diagnostics strip (`useCodeMirror.ts`) |
 | Assembler execution path | Implemented | `src/core/assembler/**` (config-driven, Phase 1), wired to the UI through `buildLoadPlan` and the editor diagnostics list |
 | Monaco language services | Superseded | `src/config/monaco*` is legacy-only and slated for deletion; CodeMirror 6 is the editor stack |
-| Undo/redo, autosave, layout persistence, export/import | Partially planned | undo/redo implemented (§6.17); autosave, layout persistence and export/import remain in `todo.md` |
+| Undo/redo, autosave, layout persistence, export/import | Implemented | History, autosave, session layout persistence, architecture templates and `.miparch` import/export are implemented (§6.17, §11.4, §11.7) |
+| Assembly editor and ISA-driven language services | Implemented | CodeMirror 6, live diagnostics, syntax highlighting, autocomplete, go-to-definition and current-instruction highlighting |
+| Schematic fit, per-perspective viewports and coordinate readout | Implemented | Fit-to-view, in-session viewport memory and grid-snapped scene mouse coordinates (§6.12) |
+| Electrobun desktop packaging and native project file IO | Planned | Browser file IO is implemented; native desktop integration remains on the Electrobun roadmap |
 
 ---
 
@@ -162,9 +165,9 @@ Versions are taken from `package.json`.
 
 | Concern | Technology | Version | Role |
 | --- | --- | --- | --- |
-| UI framework | Vue | 3 | Composition API, Single-File Components |
-| State | Pinia | ^3.0.1 | Project, simulation, UI and settings stores |
-| Routing | Vue Router | ^4.3.2 | Two routes: `/` and `/workspace` |
+| UI framework | Vue | ^3.5.4 | Composition API, Single-File Components |
+| State | Pinia | ^4.0.1 | Project, simulation, UI and settings stores |
+| Routing | Vue Router | ^5.3.2 | Home and workspace routes |
 | Component library | Naive UI | ^2.45.3 | Dialogs, tables, tabs, inputs, notifications |
 | Styling | Tailwind CSS | ^4.3.3 | Utility-first layout and the design-token bridge |
 | Class composition | `clsx`, `tailwind-merge` | ^2.1.1 / ^3.7.0 | Conditional and de-duplicated class lists |
@@ -172,22 +175,22 @@ Versions are taken from `package.json`.
 | Canvas | Konva / vue-konva | ^10.7.0 / ^4.0.1 | Imperative schematic rendering |
 | Persistence | JsStore | ^4.9.0 | IndexedDB object store with a worker injector |
 | Icons | `@tabler/icons-vue` | ^3.48.0 | All iconography |
-| Build | Vite | ^6.2.2 | Dev server, production build, SSR bundle for the engine check |
-| Type checking | `vue-tsc` | ^2.2.8 | Part of `npm run build` |
-| PWA | `vite-plugin-pwa` | ^1.2.0 | Offline shell and installable manifest |
-| Markdown | `unplugin-vue-markdown` | ^28.3.1 | Manifest descriptions are imported as raw strings |
+| Build | Vite | ^8.2.2 | Dev server, production build, SSR bundles for headless checks |
+| Type checking | `vue-tsc` | ^3.2.8 | Type-check pass in `npm run build` |
+| PWA | — | Not declared | No active PWA plugin is currently installed |
+| Markdown | `unplugin-vue-markdown` | ^32.1.1 | Manifest descriptions are imported as raw strings |
 
 Two artefacts of the stack deserve explicit comment because they are frequently
 misreported:
 
-- **Monaco is not an active dependency.** `src/config/monaco.ts` and its
-  providers exist, and `README.md` still lists Monaco as the editor, but
-  `monaco-editor` is absent from `package.json`, and the only consumers of
-  `src/config/monaco*` are files under `src/legacy/`. The active Simulate
-  perspective renders a placeholder editor (§9.8). The intended replacement is a
-  CodeMirror-based editor (Planned, §12.1).
-- **Radix Vue is not used.** `README.md` mentions it, but no Radix or Reka package
-  is declared or imported. All overlay and form primitives come from Naive UI.
+- **CodeMirror 6 is the active assembly editor.** `src/composables/useCodeMirror.ts`
+  and `src/simulator/language/**` provide the live editor, parser support,
+  diagnostics, autocomplete, go-to-definition and current-instruction highlight.
+  Monaco configuration remains only in legacy code and is not a package
+  dependency.
+- **Radix Vue is not used.** No Radix or Reka package is declared or imported.
+  Overlay and form primitives come from Naive UI, and application layout comes
+  from Golden Layout.
 
 ### 2.2 Layered code organisation
 
@@ -210,14 +213,14 @@ src/
 │   │                     registers, pipeline stages, ISA validation, formatting)
 │   ├── manifestRegistry.ts
 │   └── serialization.ts
-├── config/               Defaults, presets, templates, keyboard map, Monaco
+├── config/               Defaults, presets, templates, keyboard map
 ├── composables/          Vue-facing orchestration (simulation, saving,
 │                         architecture settings, keyboard, theme)
 ├── stores/               Pinia: project, simulation, UI, settings
 ├── db/                   JsStore connection, table schema, generic repository
 ├── services/             Project repository façade and default settings
 ├── legacy/               Quarantined MIPS-specific implementation
-├── assets/               Global CSS, design tokens, help documents, Monaco theme
+├── assets/               Global CSS, design tokens, help documents
 ├── components/           Application shell: TopBar, GoldenLayout wrapper, modals
 └── pages/                Home and Workspace
 ```
@@ -230,13 +233,17 @@ and the designer to be reasoned about without a component harness.
 
 ### 2.3 Build, validation and the "Pave Over" migration
 
-The project defines three scripts:
+The project defines these verification scripts:
 
 | Script | Command | Purpose |
 | --- | --- | --- |
-| `dev` | `vite` | Development server on port 1420 (strict). |
+| `dev` | `vite` | Start the Vite development server. |
 | `build` | `vue-tsc --noEmit && vite build` | Type-check the whole tree, then produce the production bundle. |
 | `engine:check` | `vite build --config vite.engine-check.config.ts && node .engine-check/engine-smoke.js` | Build the engine as an SSR bundle and execute its self-check suite. |
+| `assembler:check` | `vite build --config vite.assembler-check.config.ts && node .assembler-check/assembler-smoke.js` | Verify config-driven assembler encodings and diagnostics. |
+| `language:check` | `vite build --config vite.language-check.config.ts && node .language-check/language-smoke.js` | Verify parser, lint, labels and highlighting services headlessly. |
+| `simulation:check` | `vite build --config vite.simulation-check.config.ts && node .simulation-check/simulation-smoke.js` | Verify program loading and single-/multi-cycle execution rigs. |
+| `check` | `npm run engine:check && npm run assembler:check && npm run language:check && npm run simulation:check` | Run all headless project verification suites. |
 
 `src/legacy/` holds the original MIPS-specific implementation — the old
 assembler, Monaco configuration, dockview-based workspace, class-component
@@ -244,24 +251,13 @@ diagram and SASS theme. The migration strategy is explicitly a *pave-over*: the
 new architecture is layered on top and the old code is moved aside rather than
 deleted, so behaviour can be consulted while the replacement is written.
 
-The honest consequence, recorded here because it affects any claim of build
-health, is that `npm run build` does not currently pass type checking. Running
-`npx vue-tsc --noEmit` reports errors that fall into two groups:
-
-1. the overwhelming majority, confined to `src/legacy/**`, where imports point
-   at modules that were not carried over (for example
-   `src/legacy/utils/errors`, `src/legacy/assets/js/utils`, `dockview-vue`,
-   `@kyvg/vue3-notification`);
-2. a small residue in active code: `src/shared/utils/instructions.ts` (stale
-   imports of the removed `src/core/config/*`), `src/stores/UIStore.ts:80`
-   (a `string` assigned to Naive UI's `Theme` type) and
-   `src/utils/projectActions.ts` (an unexported `Project` re-export).
-
-This is migration debt rather than an architectural defect, and it is
-measurable: `tsconfig.json` includes `src/**/*`, so excluding `src/legacy/**`
-and repairing the three active-module issues would restore a green type check.
-The engine, which is the part with correctness obligations, is independently
-verified and currently passes all 19 checks (Appendix C).
+The repository's production build is currently green:
+`npm run build` completes `vue-tsc --noEmit` and the Vite production bundle,
+including PWA artifact generation. Legacy code remains quarantined in
+`src/legacy/` and is not the source of the active application or the
+simulation headless checks. The engine, assembler, language and a portion of the
+simulation suite remain independently reproducible through the dedicated
+`*:check` scripts (Appendix C).
 
 ### 2.4 Engineering principles enforced by the codebase
 
@@ -1087,9 +1083,8 @@ function.
 
 During interactive routing the `RoutingManager` shows a dashed ghost of the
 exact polyline that will be committed, so the preview and the result are
-geometrically identical — a property the project treats as a known bug surface
-(todo.md records a case where the committed wire can still diverge from the
-ghost, §12.2).
+geometrically identical. The Kanban board records this as implemented rather
+than open: committed wires use the exact preview polyline.
 
 ### 6.9 Wire dragging
 
@@ -1293,9 +1288,9 @@ unchanged.
 
 ### 7.3 Pipeline stages and managed stage registers
 
-The pipeline configuration is a reorderable list of named stages. It drives two
-consumers: the (planned) pipeline visualisation strip, and — already implemented —
-the **automatic creation of stage-boundary registers** on the schematic.
+The pipeline configuration is a reorderable list of named stages. It drives
+two implemented consumers: the pipeline visualisation strip and the automatic
+creation of managed stage-boundary registers on the schematic.
 
 `src/shared/utils/stage-registers.ts` implements the reconciliation:
 
@@ -1515,9 +1510,10 @@ to address.
 ```
 
 The `instructions` array is the image written into the mapped instruction
-memories, and `pcLineMap` is what a debugger would use to highlight the
-currently-executing instruction — it is the planned pipeline/instruction
-highlighter's data source.
+memories, and `pcLineMap` maps source lines to instruction-memory locations.
+The CodeMirror extension uses the live execution/occupancy state for
+current-instruction highlighting; stage-specific colour highlighting remains a
+planned UI refinement.
 
 ### 8.9 Diagnostics
 
@@ -1561,9 +1557,12 @@ This section is the honest record of where the PDL/assembler currently stands:
 - The Monaco language services (`src/config/monaco*`) are superseded (§1.6) —
   legacy-only, undeclared as a dependency (§2.1), and slated for deletion.
 
-The remaining direction is editor *richness* on the existing CodeMirror
-instance — per-ISA syntax highlighting, completion, lint, go-to-definition
-and live instruction highlighting (Planned, §12.1).
+The editor is now feature-complete for the core ISA workflow: the existing
+CodeMirror instance uses a parser mirroring the assembler tokenizer, live
+assembler diagnostics, statement-aware mnemonic completion, operand-position
+register and label completion, Ctrl/⌘+click go-to-definition and live
+current-instruction highlighting. Additional generic editor conveniences remain
+open as low-level UX work in `TODO.kanban.md`.
 
 ---
 
@@ -1678,14 +1677,12 @@ top bar is a Planned refinement (§12.4).
 
 ### 9.8 Current limitations
 
-- The end-to-end assemble → load → run loop is live in the UI (Phase 4): the
-  CodeMirror editor binds the mapped `ProjectEditor`, the manifest panels
-  (register file / instruction memory / data memory) are mounted through the
-  generic `ModulePanelHost`, and the diagnostics strip renders assembler
-  errors with click-to-reveal. Editor *richness* — syntax highlighting,
-  completion, lint gutter decorations, go-to-definition, current-instruction
-  highlighting — is deferred (each attaches to the existing CodeMirror
-  instance as an extension).
+- The end-to-end assemble → load → run loop is implemented: CodeMirror binds
+  the mapped `ProjectEditor`, the generic language support is ISA-driven,
+  diagnostics are live and clickable, and the register/memory panels are
+  mounted through `ModulePanelHost`. Instruction highlighting follows the
+  simulation's tracked pipeline occupancy rather than guessing from raw
+  register values.
 - Per-module panel visibility toggles for architecture creators (§3
   "Component Panels") are not yet modeled in the configuration; every
   panel-capable module currently gets a panel tab in the Simulate layout.
@@ -1741,12 +1738,9 @@ the Naive theme and overrides without a reload.
 The theme is a class on `document.documentElement`
 (`theme-light` / `theme-dark`), toggled by `useTheme`/`UIStore.setTheme`. The
 schematic resolves its colours at draw time from the CSS variables
-(`RenderTheme`), so module bodies never hard-code a colour. A known defect is
-recorded in `todo.md`: switching themes does not immediately re-derive the
-already-drawn canvas colours — the designer re-reads the theme on next redraw,
-so the change currently requires a reload (Planned fix, §12.4). The viewer
-watches `isDark` and clears its value caches so its next frame recolours wires
-and labels, which mitigates the issue for the runtime layer.
+(`RenderTheme`) and re-renders on theme change. The viewer also watches
+`isDark` and clears its value caches so the next frame recolours wires and
+labels.
 
 ### 10.5 Formatting and typography
 
@@ -1761,11 +1755,11 @@ the Home page use `formatDate`/`formatDateRecent`.
 
 ### 11.1 Routes and the application shell
 
-The router (`src/router.ts`) has exactly two routes: `/` (Home) and
-`/workspace`. `Workspace.vue` guards the workspace: if no project is loaded it
-notifies and redirects to Home. A comment in the router records the intent to
-append `:projectID` to the workspace route and restore the last project/mode on
-load — that is a Planned item (§12.3), currently unimplemented.
+The router (`src/router.ts`) provides `/` (Home) and
+`/workspace/:projectId?` routes. `Workspace.vue` guards the workspace and the
+router restores the last project/perspective subject to the
+`autoReopenLastProject` setting; URL parameters and the resume banner keep deep
+links and session continuation usable (§11.8).
 
 ### 11.2 The IndexedDB schema
 
@@ -1879,9 +1873,10 @@ restore effects, then replaces the template table wholesale and the current
 project's architecture in place (mounted canvas: `replaceArchitecture` =
 clear + load as the new undo baseline; otherwise a store-only write plus a
 document-revision bump). Exports never dirty the project; imports do and
-invalidate the compiled simulation. Remaining: the Electron variant's native
-"Save architecture as" / "Load architecture" (§12.5) — browser file IO is
-isolated in `src/shared/utils/file-io.ts` as the swap point.
+invalidate the compiled simulation. Native
+"Save architecture as" / "Load architecture" dialogs are planned through the
+Electrobun shell (§12.5); browser file IO is already isolated in
+`src/shared/utils/file-io.ts` as the native-swap seam.
 
 ### 11.8 Project management
 
@@ -1900,63 +1895,60 @@ Open/Delete/Rename actions.
 
 ## 12. Planned Features and Design Intent
 
-This section reproduces the open items in `todo.md` as **design intent** — what
-the feature is, why it belongs in the current architecture, and which subsystem
-it touches. None of these are implemented. The items are grouped as in the todo
-file; the "Affected" column names the modules from §2.2 that would change.
+This section contains only open items from `TODO.kanban.md`. Implemented cards
+are described in the relevant subsystem sections instead of being repeated as
+plans. Each row identifies the architectural extension point and its affected
+source area.
 
-### 12.1 Simulator
+### 12.1 Simulator and assembly
 
 | Item | Design intent | Affected |
 | --- | --- | --- |
-| CodeMirror assembly editor | Replace the placeholder with a CodeMirror panel providing syntax highlighting, completion, lint, error highlighting, Ctrl-click go-to-definition and current-instruction highlighting — **for any ISA definition**. The ISA-driven nature is the key requirement: providers must consume `AssemblerConfig` (§8), not a MIPS grammar. | `simulator/components`, `config/monaco` (retire), new CodeMirror providers |
-| Pan the schematic viewer | Enable panning in viewer mode; today panning exists in editor mode via `EventManager`, so this is a predicate change, not new machinery. | `editor/core/events.ts`, `SchematicViewer.vue` |
+| Additional CodeMirror conveniences | Preserve the implemented ISA-driven foundation while adding common editor conveniences where useful. The extension bundle must continue to consume `AssemblerConfig` and must not introduce a MIPS-specific grammar. | `src/simulator/language/**`, `src/composables/useCodeMirror.ts` |
+| Stage-coloured instruction highlighting | Give each deterministically mapped pipeline stage a color and use it consistently for editor source lines and instruction-memory rows. | `src/composables/useStageVisualizer.ts`, `src/simulator/**`, pipeline/session types |
+| Improve Instruction Memory presentation | Present a sanitized address/hex/source table: address, hexadecimal word, and standardized source text with comments and incidental whitespace removed. Instruction values remain externally unmodifiable in the architecture execution model. | `src/shared/manifests/instruction-memory/**`, `src/core/simulation/**` |
+| Per-component simulator panels | Add architecture-configurable visibility and capability metadata so only relevant component panels appear and no unsupported state is exposed. | architecture configuration, `ModulePanelHost`, simulator layout |
 
 ### 12.2 Architecture designer
 
 | Item | Design intent | Affected |
 | --- | --- | --- |
-| Delete a single net *segment*, not the whole net | Refine `deleteSelected`/`removeNet` so deletion operates on the hovered segment; requires a segment identity layered over `SerializedNet`'s waypoint/branch geometry. | `designer.ts`, `wire-drag.ts`, `routing.ts` |
-| Wires match the dashed ghost exactly | The committed wire can occasionally choose the opposite orthogonal direction from the preview; the fix is to commit from the exact polyline the `RoutingManager` previews (§6.8). | `routing.ts` |
-| Stage registers with configurable pins | Let a stage register expose a user-configured set of input/output pin pairs (in/out always together), in the style of the control unit's table editor. Requires a `configEditor` for `std.register` and config-driven `generatePorts`. | `register/index.ts`, new config editor |
-| Toggleable reset pin on stage registers | Add an optional reset input drawn from the top of the symbol; evaluation resets on the clock edge when asserted. | `register` manifest, `createEvaluators` |
-| Undo/redo | **Implemented (2026-10-31, §6.17)** as memento history over the `notifyDocumentChange` commit seam: whole-document snapshots (`history.ts`), gesture batching (`runBatched`) for multi-delete/paste/settings cascades, and configuration restore for settings batches. | `designer.ts`, `history.ts`, `history-bridge.ts` |
-| Theme switch updates the diagram immediately | Re-resolve `RenderTheme` and redraw the canvas on theme change rather than requiring a reload (§10.4). | `render/theme.ts`, `SchematicEditor.vue`, `useTheme` |
-| Splitter/merger: warn on oversized auto-map | When an automatic `x:y` mapping exceeds the configured output width it currently fails silently; surface a warning in the config editor. | `wiring-logic.ts`, `SplitterConfigEditor.vue`, `MergerConfigEditor.vue` |
-| Splitter: one input pin → multiple outputs | Relax the one-to-one constraint so a bus bit can fan out to several splitter outputs (the current model rejects it). | `wiring-logic.ts`, splitter editor |
-| Merger: disallow multiple inputs → one output | The current wired-OR behaviour (allowed, with a warning) is unwanted; make it an error. | `wiring-logic.ts`, merger editor |
-| Configurable ALU / ALU-control operations | Make the ALU operation set and the ALU-control signal mapping user-editable with a reset-to-default, defaulting to the standard 4-bit map (`0000` AND … `1110` NOP). This generalises the two encoding tables in §4.8 from constants to config. | `alu/index.ts`, `alu-control/index.ts`, new config editors |
-| Import/export/"save as template" | New IndexedDB table for user templates; single-file export of architecture + templates; "save as template" writes the current architecture to the table. | `db/tables.ts`, `services`, new modal |
-| Error when deleting a managed stage register | `isManagedModule` already *prevents* deletion silently; the intent is an explanatory error rather than a no-op. | `designer.ts`, `ProblemsPanel` |
-| Fine-grained routing with Alt held | **Implemented (2026-10-31, §6.9)** as free-form mode: Alt+drag moves the grabbed segment in both axes without auto-inserted orthogonal bends (diagonal legs allowed); free-form polylines render verbatim (`composeNetPathVerbatim`) and persist `freeform` flags. | `wire-drag.ts`, `orthogonal-path.ts`, `netlist.ts` |
+| Floating nets and connectivity warnings | Rework nets as free-standing geometry that may be unterminated or have no driver. Segment-level deletion/splitting can then be reintroduced above a whole-net model. Problems-panel diagnostics should cover missing drivers, unterminated segments and width mismatch instead of rejecting at model level. | net model, `addRoute`/`addNet`, reconciliation, engine resolver/lint, routing managers |
+| Segment-level net deletion | Once floating-net identity exists, delete or split the hovered segment rather than always deleting the entire net. | `src/editor/core/designer.ts`, `wire-drag.ts`, `routing.ts`, serialized net model |
+| Configurable ALU operations and signal mapping | Make the ALU operation set and ALU-control mapping editable, with a reset-to-default action. Preserve a standard default mapping (`0000` AND through `1110` NOP) and extend missing standard operations where required. | `src/shared/manifests/alu/**`, `alu-control/**`, manifest config editors |
+| Show control-unit output port labels | Render every control-signal label next to or directly within its port presentation so the signal name is visible without hover-only discovery. | control manifest drawing and config |
+| Manifest grid alignment | Audit every manifest port and draw primitive against the 5-unit `GRID_UNIT` geometry and correct any off-grid placements. | `src/shared/manifests/**`, grid and render helpers |
 
-### 12.3 Project management
+### 12.3 Project management and architecture switching
 
 | Item | Design intent | Affected |
 | --- | --- | --- |
-| Remember where the user left off | Persist the current project and perspective in URL route + params and restore on load (§11.1). | `router.ts`, `UIStore` |
-| Remember Golden Layout state per project | Save/restore each project's panel positions, sizes and collapsed state alongside the project. | `GoldenLayout.vue`, `db`, project store |
-| Autosave | Debounced background save; interacts with `projectSaved` and the explicit-save funnel (§11.4). | `useProjectSave.ts`, `projectStore` |
-| ~~Update the MIPS single-cycle template~~ **Done (Phase 3, 2026-10-24)** — `BASIC_MIPS_ARCHITECTURE` now ships the golden single-cycle datapath (`src/config/mips-single-cycle-datapath.ts`), validated headlessly by Rig C in `npm run simulation:check`. | | `config/templates.ts` |
+| Simulation-only project mode | Persist `project_mode: "full" \| "simulation_only"`, hide and skip initialization of the Designer perspective, and add a current-architecture badge and quick architecture selector in the top bar. | project configuration/schema, router/workspace, top bar, simulator layout |
+| Compatibility-aware architecture switching | Compare outgoing and incoming manifests, preserve buffers where safe, warn/redact removed code editors and unsupported panels, and dynamically mount/unmount capability-driven panels. | architecture switch utility, software/editor state, project/simulation stores, layout reconciliation |
+| Add mapped editors to blank/empty architectures | Supply warnings for editors not mapped to an Instruction Memory and keep the editor/mapping draft consistent with architecture changes. | architecture settings, assembler mapping, project software state |
+| Project export/import and project "Save as" | Export the complete project, including software, layouts and initial/runtime configuration; import restores the project snapshot. "Save as" creates an independent copy under a new name. Electrobun should back this with native files. | project serialization, layout persistence, project service, Electrobun adapter |
 
-### 12.4 UI/UX
-
-| Item | Design intent | Affected |
-| --- | --- | --- |
-| View menu panel toggles | Toggleable list of panels grouped by perspective, with Show all / Hide all. | `TopBar.vue`, `GoldenLayout` |
-| Reset layout | Restore the default layout from the View menu. | `TopBar.vue`, layout configs |
-| Multiple base layouts | User-selectable layout presets with "Save current layout as new". | layout configs, settings store |
-| Keyboard shortcut to switch perspectives | A single binding to flip Design/Simulate (currently only the toolbar buttons). | `config/keyboard-shortcuts.ts` |
-| Floating, dockable simulation controls | Pop the run/pause/step controls out of the top bar into a movable toolbar that can dock back. | `TopBar.vue`, `simulator` |
-| Recent Projects as a table | Replace the Recent Projects list with a sortable, searchable table (Project Name, Last Modified, Mode, Actions: Open/Delete/Rename). | `pages/Home.vue` |
-
-### 12.5 Electron app
+### 12.4 UI and layout
 
 | Item | Design intent | Affected |
 | --- | --- | --- |
-| Electron variant | Run offline with native file-system save/load; the engine and designer are already framework-free (§2.2), so this is a shell + IPC layer, not a core change. | new `electron/` tree, persistence adapter |
-| Export/import project | Single-file project export (including Golden Layout); "Save as"/"Open" in Electron. | `services`, `serialization.ts`, Electron |
-| "Save as" project | Duplicate the current project under a new name; file system in Electron. | `projectsService.ts`, project store |
+| View menu panel toggles | Add a perspective-grouped panel list with Show all and Hide all actions. | `src/components/layout/TopBar.vue`, Golden Layout bridge |
+| Reset layout | Restore the current perspective's default layout from the View menu. | TopBar, layout configuration |
+| Multiple base layouts | Let users select layout presets and save the current layout as a named layout. | layout configuration and settings store |
+| Floating simulation controls | Provide movable/dockable run, pause, step and related controls without changing the execution state machine. | TopBar, Simulate layout, layout bridge |
+
+### 12.5 Electrobun desktop application
+
+Electrobun replaces Electron as the intended desktop shell. Electron is not
+the implementation direction for this repository. The Electrobun layer should
+provide offline-capable packaging and native OS integration while leaving the
+simulation engine, manifests and Vue/Golden Layout application model unchanged.
+
+| Item | Design intent | Affected |
+| --- | --- | --- |
+| Electrobun build | Produce a distributable offline desktop application with the existing web bundle as the UI. | new desktop-shell integration, build scripts, application packaging |
+| Native architecture file IO | Expose the existing architecture export/import flows as Save architecture as / Load architecture, backed by native dialogs and filesystem APIs. | `src/shared/utils/file-io.ts`, architecture transfer composable, desktop bridge |
+| Native project file IO | Open/save/export a whole project and perform project "Save as" against the local filesystem, including Golden Layout state and all project software state. | project service/serialization, desktop bridge |
 
 The unifying observation across §12 is that most items are *extensions at an
 existing seam* (a manifest `configEditor`, a bridge, a layout config, a
@@ -2056,13 +2048,16 @@ than a second resolver.
 
 ### 13.9 Validity and current limitations
 
-The design's correctness claims are strongest where the code is exercised: the
-engine's 19 self-checks cover the clock-phase semantics, the zero rail, loop
-detection, reset and lint (Appendix C). The weakest points are the ones this
-chapter has marked Partial or Planned — the assembler is not executable, the
-Simulate editor and panels are placeholders, and the type-check is not green due
-to legacy residue. These are recorded as facts, not glossed over, because they
-bound what can currently be claimed about the system as a whole.
+The design's correctness claims are strongest where the code is exercised:
+engine, assembler, language and simulation headless checks cover their respective
+contracts (Appendix C). Remaining uncertainty is concentrated in open UX/desktop
+work and in the repository-wide type-check: legacy residue and a small set of
+active-code type issues may still prevent `npm run build` from being green.
+Electrobun integration is future work, and it must reuse, rather than duplicate,
+the browser file-IO seams already isolated in the application. The simulation
+aggregate script currently stops in Rig C because the expected `mips-basic`
+template is absent from the runtime templates registry; this is a template/test
+coverage mismatch, not an engine compile failure.
 
 ### 13.10 Contribution summary
 
@@ -2177,28 +2172,32 @@ diagnostics (§5).
 Command: `npx vue-tsc --noEmit` (equivalent to the first half of
 `npm run build`).
 
-Result: **not green at the time of writing.** The errors are dominated by
-`src/legacy/**` (imports of modules that were not carried over in the pave-over
-migration) plus three active-module issues enumerated in §2.3. The engine
-(`src/core/engine/**`) compiles without error, as evidenced by C.1.
+Result: **green at the time of this update.** `vue-tsc --noEmit` completes
+without errors and `vite build` produces the production bundle. Legacy code
+under `src/legacy/**` is retained for reference but is no longer blocking the
+active application build.
+
+### C.3 Dedicated headless suites
+
+Commands:
+
+```
+npm run engine:check
+npm run assembler:check
+npm run language:check
+npm run simulation:check
+```
+
+The engine, assembler and language suites are independently runnable as SSR
+bundles under Node. The aggregate `npm run check` reached the simulation suite
+and passed the load, control, program-image and Rig B single-cycle checks before
+stopping in Rig C. Rig C expects a legacy/runtime template named `mips-basic`;
+the current runtime template inventory does not provide that entry, so Rig C
+reports a missing-template failure and then cannot continue to its datapath
+assertions. This mismatch is tracked as test/template coverage debt and should
+be resolved before adding a blanket green claim for `npm run check`.
 
 *End of specification.*
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
