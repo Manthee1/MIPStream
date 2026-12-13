@@ -8,7 +8,8 @@ import { SimulationSession } from "@/core/simulation/simulation-session";
 import { requestArchitectureSnapshot } from "@/editor/core/designer-bridge";
 import { documentRevision } from "@/editor/core/selection-bridge";
 import { useProjectStore } from "@/stores/projectStore";
-import { useSimulationStore, type LoadedProgramSnapshot } from "@/stores/simulationStore";
+import { useSimulationStore, type LoadedMemoryProgram, type LoadedProgramSnapshot } from "@/stores/simulationStore";
+import { normalizeInstructionText } from "@/shared/utils/instruction-text";
 
 /**
  * Single owner of the simulation session lifecycle (STYLE_GUIDE §4) — the
@@ -47,6 +48,8 @@ function mirrorSession(): void {
   const store = useSimulationStore();
   store.setStatus(session?.status ?? "unloaded");
   store.setCycleCount(session?.cycleCount ?? 0);
+  // Defensive copy — the session mutates its occupancy slots in place.
+  store.setStageOccupancy(session ? [...session.stageOccupancy] : []);
 }
 
 /**
@@ -74,6 +77,7 @@ export function ensureCompiled(): boolean {
     session = null;
     store.setStatus("stopped");
     store.setCycleCount(0);
+    store.setStageOccupancy([]);
     return false;
   }
 
@@ -110,12 +114,14 @@ function sourcesChanged(): boolean {
 
 // Any committed architecture edit invalidates the compiled engine and the
 // loaded program — the next control call recompiles fresh. The load-time
-// pcLineMaps go stale with the program.
+// pcLineMaps and memory attributions go stale with the program.
 watch(documentRevision, () => {
   stopLoop();
   session = null;
   compiledRevision = -1;
-  useSimulationStore().setLoadedPrograms({});
+  const store = useSimulationStore();
+  store.setLoadedPrograms({});
+  store.setLoadedMemoryPrograms({});
   mirrorSession();
 });
 
@@ -154,6 +160,7 @@ function runFrame(now: number): void {
 
   activeSession.advance(cycles);
   store.setCycleCount(activeSession.cycleCount);
+  store.setStageOccupancy([...activeSession.stageOccupancy]);
 
   // The program finished: stop by itself and report the completion cycle.
   if (activeSession.status === "finished") {
@@ -172,17 +179,34 @@ function reportLoad(built: BuiltPlan, ok: boolean, loadErrors: string[]): boolea
   store.setLoadReport([...built.loadErrors, ...loadErrors], built.plan.assemblerDiagnostics);
   store.setHaltedAtCycle(null);
   // Load-time program snapshots exist only for a successful load — they drive
-  // the current-instruction highlight and the stage instruction visualizer.
+  // the current-instruction highlight, the stage instruction visualizer and
+  // the instruction memory panel.
   const programs: Record<string, LoadedProgramSnapshot> = {};
+  const memoryPrograms: Record<string, LoadedMemoryProgram> = {};
   if (ok) {
-    for (const entry of built.plan.entries) {
+    built.plan.entries.forEach((entry, entryIndex) => {
+      const sourceLines = entry.source.replace(/\r\n?/g, "\n").split("\n");
       programs[entry.editorId] = {
         pcLineMap: entry.pcLineMap,
-        sourceLines: entry.source.replace(/\r\n?/g, "\n").split("\n"),
+        sourceLines,
       };
-    }
+      // Instruction-memory attribution (task -3120): the sanitized code line
+      // per instruction word, plus the fetch-stream flag. Later entries
+      // overwrite earlier ones — the loader writes images in the same order —
+      // and the first entry's targets are the fetch stream's memories (the
+      // halt-detection convention).
+      const code = entry.pcLineMap.map((line) => normalizeInstructionText(sourceLines[line - 1] ?? ""));
+      for (const designator of entry.imemImages.keys()) {
+        memoryPrograms[designator] = {
+          code,
+          lineNumbers: entry.pcLineMap,
+          primary: memoryPrograms[designator]?.primary ?? entryIndex === 0,
+        };
+      }
+    });
   }
   store.setLoadedPrograms(programs);
+  store.setLoadedMemoryPrograms(memoryPrograms);
   mirrorSession();
   return ok;
 }
@@ -265,6 +289,7 @@ export function stepProgram(): boolean {
   if (result === "finished") store.setHaltedAtCycle(session.cycleCount);
   store.setStatus(result);
   store.setCycleCount(session.cycleCount);
+  store.setStageOccupancy([...session.stageOccupancy]);
   return true;
 }
 

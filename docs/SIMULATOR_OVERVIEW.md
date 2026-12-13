@@ -47,6 +47,7 @@ Governs the visual feedback strip rendered above the primary hardware diagram to
 * **Stage Sequence & Ordering:** Reorderable list defining the physical execution sequence of stages (e.g., IF, ID, EX, MEM, WB).
 * **Stage Naming:** Custom naming fields for each individual stage.
 * **Instruction Display Toggle:** Global switch to enable or disable the top instruction visualization bar.
+* **Stage-Colored Highlights:** Every stage has a deterministic color (an even hue-wheel distribution over the stage count). The current instruction of each stage is highlighted in that stage's color on the code editor's source line and — for the fetch stream's instruction memory — on the memory table row, with the visualizer bar's stage cells carrying the same accent as an inset edge: one shared legend across all three surfaces. Highlighted lines and rows also carry a semi-transparent pill of the stage's color with the stage's shorthand at their right end.
 * **Start Stage Boundary:** Option specifying which stage begins tracking and decoding the human-readable assembly string (handling topologies where initial stages perform pre-fetch operations prior to instruction identity resolution).
 * **Internal Tagging:** The session records which instruction sits in which stage: identity is assigned at fetch (the PC) and moves one stage per executed clock cycle, and a boundary register's synchronous reset squashes the crossing slot. Occupancy is bookkeeping at fetch time — never inferred from datapath values.
 
@@ -85,6 +86,7 @@ The Architecture Editor View provides a graphical environment for constructing a
 * **Component Panels:** Specialized UI overlays associated with complex components (e.g., Register Files, Data Memory, Instruction Memory):
 * **Toggle Controls:** Architecture creators can enable or disable specific component panels from appearing in the final Simulator View.
 * **Interactive Panel Features:** When active, these panels allow viewing and editing live memory cell values, changing variable representations, or reviewing register states.
+* **Instruction Memory Panel:** A read-only, scrollable (virtualized, no pagination) Address / Hex / Line / Code / Stage table — each word's hex byte address, machine-code value, source line number and the sanitized source line that produced it (comments stripped, whitespace collapsed), plus the stage shorthand pill on rows currently held by a pipeline stage. Words are written by program loads and never edited mid-run.
 
 
 

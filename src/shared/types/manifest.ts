@@ -174,6 +174,12 @@ export interface ModulePanelProps<TConfig = Record<string, unknown>, TState = un
   config: TConfig;
   state: TState;
   revision?: number;
+  /**
+   * Designator of the module instance the panel renders. Optional — panels
+   * that need load-time program attribution (e.g. the instruction memory's
+   * Code column) look themselves up by it.
+   */
+  designator?: string;
 }
 
 /**

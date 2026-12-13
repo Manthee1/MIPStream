@@ -51,11 +51,11 @@ Tags: `feat` `designer` `alu`
 
 #### Feat: Architecture configuration import, export, and "save as template"
 <!-- id: task-1792838400000-14 -->
-<!-- done-note: Done (2026-11-11, minus the Electron item — blocked by the "Electron build" card; browser file IO is isolated in `src/shared/utils/file-io.ts` as the native swap point): DB v6 adds the `architecture_templates` table; "Save Architecture as Template…" (File menu → `SaveTemplateModal` + `useArchitectureTransfer`) snapshots the LIVE document (`requestArchitectureSnapshot` + `serializeArchitecture` — never lags unsaved edits, never dirties the project) into a row reusable from Create Project's new "My Templates" group (popconfirm delete on the info card). Export bundles the architecture plus the whole template table into a versioned `.miparch` JSON (`mipstream-architecture-bundle` v1, `architecture-bundle.ts` build/validate — hard-fails wrong format/newer schema/malformed shape, warns on unknown module typeIds); Import validates, names both restore effects in a confirm dialog, then replaces the template table wholesale AND the current project's architecture in place — mounted canvas: new `designer.replaceArchitecture` (clearDocument + load as the fresh undo baseline, marks unsaved + bumps the revision via the commit seam); Simulate perspective: store-only write + `bumpDocumentRevision` so the compiled session always invalidates. Imports are real mutations (project unsaved until saved); the last DB row remains the pre-import state. -->
+<!-- done-note: Done (2026-11-11, minus the native desktop item — blocked by the "Electrobun build" card; browser file IO is isolated in `src/shared/utils/file-io.ts` as the native swap point): DB v6 adds the `architecture_templates` table; "Save Architecture as Template…" (File menu → `SaveTemplateModal` + `useArchitectureTransfer`) snapshots the LIVE document (`requestArchitectureSnapshot` + `serializeArchitecture` — never lags unsaved edits, never dirties the project) into a row reusable from Create Project's new "My Templates" group (popconfirm delete on the info card). Export bundles the architecture plus the whole template table into a versioned `.miparch` JSON (`mipstream-architecture-bundle` v1, `architecture-bundle.ts` build/validate — hard-fails wrong format/newer schema/malformed shape, warns on unknown module typeIds); Import validates, names both restore effects in a confirm dialog, then replaces the template table wholesale AND the current project's architecture in place — mounted canvas: new `designer.replaceArchitecture` (clearDocument + load as the fresh undo baseline, marks unsaved + bumps the revision via the commit seam); Simulate perspective: store-only write + `bumpDocumentRevision` so the compiled session always invalidates. Imports are real mutations (project unsaved until saved); the last DB row remains the pre-import state. -->
 - [x] Add a new IndexedDB table for user-made architecture templates
 - [x] "Save as template" stores the current architecture configuration in that table
 - [x] Export produces a single file containing the architecture configuration plus all templates from that table; import restores both to the state they were in when exported
-- [ ] On Electron, expose this as "Save architecture as" / "Load architecture" backed by the local file system
+- [ ] On Electrobun, expose this as "Save architecture as" / "Load architecture" backed by the local file system
 Tags: `feat` `designer` `import-export`
 
 #### reorderable multiplexer ports
@@ -133,34 +133,39 @@ Tags: `feat` `uiux` `simulation`
 - [x] Done (Phase 4, 2026-10-31): `SchematicViewer` hover layer restructured — port probes keep priority; otherwise the cursor resolves to a wire group (walking up to the `netId` attr) or a module group (`designator`+`typeId` attrs). Nets highlight across every segment (`setWireHover`, existing styler) and show a tooltip with the live value in hex/bin/dec (bit width from the driving source port) plus the full connection list (`source → targets`, capped at 6). Modules highlight via the new `setNodeHover` (accent stroke on `.module-body`, mirroring `setNodeDangerHover`) and show the manifest label/description first line + config summary (`managed` excluded). Both dirty-checked, cleared on leave and re-applied after theme flips.
 Tags: `feat` `mips` `uiux`
 
-#### Fix simulation view stage instruction information
-<!-- id: task-1797171867846-2551 -->
+#### Redesign the architecture settings modal
+<!-- id: task-1797187273571-3709 -->
 <!-- group:  -->
-<!-- done-note: Done (2026-12-13): root cause — the visualizer guessed the stage occupants from raw boundary-register values, but the shipped datapath's walls carry fields, not the instruction word, so pin-0 sampling resolved a PC+4 (ID = the IF instruction), a NextPC field (EX = the previous instruction) and 1-bit control flags (MEM/WB = a constant line) through the loose PC/bare-index fallbacks; the branch-cycle `sw` was the IF/ID `pc4` pin resolving to the never-fetched word after it. Replaced with tracked occupancy: new pure `pipeline-occupancy.ts` ("the snake") advanced once per executed clock cycle inside `SimulationSession.tick()` — identity assigned at fetch (PC `>>> 2`, bounded by the plan's instruction count), one stage per cycle, a boundary wall's asserted `rst` squashing the crossing slot (the platform's flush primitive), a held PC naturally re-minting the stalled instruction. `useStageVisualizer` now only maps indices → source lines via `getStageOccupancy()`; `boundaryRegisters` targets carry `stageIndex`; the word-index map, PC/bare-index fallbacks, `instructionWords` snapshots and `registerOutputPortIds` (all built for the guesswork) were deleted. No new rig per the maintainer — Rig E's boundary-register assertion updated for the target shape; verified via `vue-tsc` + `simulation:check` (only the pre-existing Rig C template failure remains) and manual runs. Note for expectations: the pipelined datapath resolves branches in MEM without flushing, so the three delay-slot instructions behind a taken branch execute and are shown — truthfully. -->
-SImply put the stage instruction info is showing incorrect instructions.
-In the default MIPS architecture it shows the same instruction for both IF and ID. the previous instruction for EX and then constant NOP on MEM and WB.
-Also branching somehow puts different instructions to IF and ID at the same time - Check out the example program included in the default pipelined MIPS architecture. After the second beq reaches the mem stage, the next cycle somewhow shows the 'sw' after in the ID stage and the first add in that loop in the IF stage. I don't know how it got to sw since the architecture because of the program logic doesn't even process that instruction.
-None the less the instructions should be moved thorugh the stage info component of the diagram just like a snake, and instructions that didn't go through the diagram shouldn't be possible to show.
-Tags: `stage-registers` `fix` `simulation`
+- Make it not take up full horizontal space
+- Instead of tabs use a 2 level deep heiarchical sidebar with items. Just like discord and many other apps have.
+- ISA Definition should have three sections but be one "page", and they should be verticaly one after another.
+- Fix up the ISA definition settings UI: 
+    - Together with numbers show how the segments would look like on visually on an array of #bits. Almost like checkboxes that you can toggle to expand the segment ranges
+    - Remove kind from isntruction fields as there is no reason for their use. What data goes in them is managed by the Instruction definition or the instruction type.
+    - Modernize the tables and fix their layouts
+    - The field values of the instructions are not visible nor changeable somehow. same for defaultk field values of instruction types
 
-## Electron App
+Also remove the settings button from the topbar when in simulation view since they are architecture settings.
+Tags: `feat` `layout` `uiux` `designer`
 
-#### Feat: Electron build
+## Electrobun App
+
+#### Feat: Electrobun build
 <!-- id: task-1792838400000-25 -->
 An offline-capable desktop version with local file system access for saving/loading projects.
-Tags: `feat` `electron`
+Tags: `feat` `electrobun`
 <!-- priority: low -->
 
 #### Feat: Project export/import
 <!-- id: task-1792838400000-26 -->
-Export a single file containing all project data (including the Golden Layout state); import restores the project to the state it was in when exported. In Electron, expose this as "Save as" / "Open" against the file system.
-Tags: `feat` `electron` `import-export`
+Export a single file containing all project data (including the Golden Layout state); import restores the project to the state it was in when exported. In Electrobun, expose this as "Save as" / "Open" against the file system.
+Tags: `feat` `electrobun` `import-export`
 <!-- priority: low -->
 
 #### Feat: Project "Save as"
 <!-- id: task-1792838400000-27 -->
-Creates a copy of the current project under a new name, leaving the original intact. In Electron, saves the copy to the file system.
-Tags: `feat` `electron`
+Creates a copy of the current project under a new name, leaving the original intact. In Electrobun, saves the copy to the file system.
+Tags: `feat` `electrobun`
 <!-- priority: low -->
 
 ## Done
@@ -195,6 +200,15 @@ Tags: `feat` `designer` `stage-registers`
 Make ports reorderable any many modules like the stage registers, control unit, bit spliter...
 <!-- done-note: Done (2026-11-11): every list-driven manifest gained up/down reorder in its Inspector editor via the new pure `moveItem` helper (`src/shared/utils/move-array-item.ts`, the `moveStage` pattern generalized) — control-unit signals (ports + opcode-table columns follow), splitter outputs and merger inputs (canvas pins and the jumper-board stacks follow; `out_<id>`/`in_<id>` ids stable, so no net is ever rewired). The stage register was rewritten main-pin-free (`register/logic.ts`): port ids are now id-based — the pin id'd `main` derives the classic `d`/`q` wherever it sits, everything else `d_<id>`/`q_<id>` — so pins reorder AND delete freely (`pins: []` is a valid pin-less register; `addRectBody` gained a zero-port body guard, the stage visualizer early-nulls empty registers). Legacy configs (no `pins` key) still resolve to the single main@bitWidth shape byte-identically; the pipelined template's boundary pins were renamed `instr`→`main` (labels kept) so the halt drain / visualizer `q` reads are untouched (Rig E regression green). Covered headlessly by `npm run engine:check`: pin-less compile/step, reorder invariance per port id, non-main custom-id pins. -->
 Tags: `QoL` `designer` `stage-registers` `splitter-merger` `control-unit`
+
+#### Fix simulation view stage instruction information
+<!-- id: task-1797171867846-2551 -->
+<!-- done-note: Done (2026-12-13): root cause — the visualizer guessed the stage occupants from raw boundary-register values, but the shipped datapath's walls carry fields, not the instruction word, so pin-0 sampling resolved a PC+4 (ID = the IF instruction), a NextPC field (EX = the previous instruction) and 1-bit control flags (MEM/WB = a constant line) through the loose PC/bare-index fallbacks; the branch-cycle `sw` was the IF/ID `pc4` pin resolving to the never-fetched word after it. Replaced with tracked occupancy: new pure `pipeline-occupancy.ts` ("the snake") advanced once per executed clock cycle inside `SimulationSession.tick()` — identity assigned at fetch (PC `>>> 2`, bounded by the plan's instruction count), one stage per cycle, a boundary wall's asserted `rst` squashing the crossing slot (the platform's flush primitive), a held PC naturally re-minting the stalled instruction. `useStageVisualizer` now only maps indices → source lines via `getStageOccupancy()`; `boundaryRegisters` targets carry `stageIndex`; the word-index map, PC/bare-index fallbacks, `instructionWords` snapshots and `registerOutputPortIds` (all built for the guesswork) were deleted. No new rig per the maintainer — Rig E's boundary-register assertion updated for the target shape; verified via `vue-tsc` + `simulation:check` (only the pre-existing Rig C template failure remains) and manual runs. Note for expectations: the pipelined datapath resolves branches in MEM without flushing, so the three delay-slot instructions behind a taken branch execute and are shown — truthfully. -->
+SImply put the stage instruction info is showing incorrect instructions.
+In the default MIPS architecture it shows the same instruction for both IF and ID. the previous instruction for EX and then constant NOP on MEM and WB.
+Also branching somehow puts different instructions to IF and ID at the same time - Check out the example program included in the default pipelined MIPS architecture. After the second beq reaches the mem stage, the next cycle somewhow shows the 'sw' after in the ID stage and the first add in that loop in the IF stage. I don't know how it got to sw since the architecture because of the program logic doesn't even process that instruction.
+None the less the instructions should be moved thorugh the stage info component of the diagram just like a snake, and instructions that didn't go through the diagram shouldn't be possible to show.
+Tags: `stage-registers` `fix` `simulation`
 
 #### Improve Cordinates functionality
 <!-- id: task-1793271154991-190 -->
@@ -323,6 +337,25 @@ The grid is usable but needs some QOF fixes and improvements.
 Tags: `feat-fix` `QoL` `designer`
 
 ### Other
+
+#### Add color coded highliting current instruction highlighting
+<!-- id: task-1797177678673-2975 -->
+<!-- group:  -->
+<!-- done-note: Done (2026-12-13): new pure `src/shared/utils/stage-highlight.ts` — stage i of N gets hue `round(i/N·360)` (even hue-wheel, fully deterministic), exposed as a translucent line/row wash + opaque accent; `ensureStageHighlightStyles` generates the shared CSS into one style element per stage count (`.cm-stage-line-N` for CodeMirror lines, `.mipstream-stage-row-N` for table rows — theme-agnostic alpha). The session's occupancy snake is now mirrored into `simulationStore.stageOccupancy` (defensive copy per mirrored cycle, exactly where `cycleCount` already ticks — no new sampling loops). The editor gained a second support-bundle StateField (`stageInstructionField` + `setStageInstructionLines`): while a pipeline is tracked, every stage's current instruction line — occupancy mapped through the load-time `pcLineMap`, `startStageBoundary` respected, deepest stage winning a re-minted (stalled) index — is decorated in its stage color; untracked netlists (single-cycle/generic) keep the legacy plain PC-line highlight. The instruction memory table highlights the word each stage holds, but only on the fetch stream's memories (the first mapping entry's targets — halt detection's primary convention), with the stage name as the row tooltip; `StageInstructionBar` cells carry the stage accent as an inset left edge — one legend across all three surfaces. Covered by `npm run language:check` (color determinism/wrap, occupancy deepest-wins/boundary skip, field mapping/dedup/edit survival). Amended same day (follow-up): each highlighted line also carries a semi-transparent stage pill at its right end — the shorthand rides the line decoration as `data-stage` (`title` = full name) and renders through the shared `.cm-stage-line::after` rule (same generated colors, one box style shared with the table's `.mipstream-stage-mark` span) so the editor and the memory table show the identical mark. -->
+Highlight editor code lines and instruction memory columns of current instructions depending on the stage they are in. Each stage should have a deterministically calculated color with which to highlight.
+Tags: `feat` `simulation` `QoL`
+
+#### Improve the Instruction memory component.
+<!-- id: task-1797177940518-3120 -->
+<!-- group:  -->
+<!-- done-note: Done (2026-12-13, riding the -2975 color work): the imem manifest panel no longer reuses the editable `WordMemoryTable` — new read-only `src/shared/components/InstructionMemoryTable.vue` with exactly Address (hex byte address, `0x`+8 digits), Hex (word hex padded to the configured bit width) and Code (the load-time source line sanitized through `normalizeInstructionText` — comments stripped, whitespace collapsed; blank for words without a program line). Attribution lives in the new `simulationStore.loadedMemoryPrograms` (designator → `{ code, primary }`), built in `reportLoad` from the load plan's `imemImages` in mapping order (later entries overwrite, the first entry's targets flagged primary — the fetch-stream convention) and cleared with the program on architecture edits; `ModulePanelProps` gained an optional `designator` that `ModulePanelHost` now passes so the panel can look itself up. Values are display-only now — instruction ROM is written by program loads, never edited mid-run. Amended same day (follow-up): the table is a single scrollable view (pagination dropped — `virtual-scroll` + `flex-height`, `min-row-height` 22) with compact density (table-scoped theme overrides: 1px/4px vertical padding, 14px horizontal so columns breathe), a bigger Code font (`text-sm`), a new Line column (the program line's 1-based number from `pcLineMap`, now carried on the snapshot as `lineNumbers`) and a trailing Stage column rendering the same stage shorthand pill the editor shows (`.mipstream-stage-mark` classes, stage name tooltip) on highlighted rows. -->
+There is no need to change instruction values.
+The table should innclude: Address, Hex, Code.
+
+Address is the hex address of the instruction
+Hex is the hexidecimal representation of the instruction
+Code is the exact sanitized and standardized copy of the code line of program.(No comments, extra spaces...)
+Tags: `simulation` `feat-fix` `uiux`
 
 #### Feat: Mode-switch keyboard shortcut
 <!-- id: task-1792838400000-22 -->

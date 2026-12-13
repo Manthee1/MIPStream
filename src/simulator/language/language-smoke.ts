@@ -3,8 +3,8 @@
 /**
  * Standalone assembly-language support self-check: parser token styles, lint
  * diagnostic mapping, label scanning and the current-instruction highlight
- * field. Runs against the real MIPS preset with no UI dependencies.
- * Execute via `npm run language:check`.
+ * fields (plain + stage-colored). Runs against the real MIPS preset with no
+ * UI dependencies. Execute via `npm run language:check`.
  */
 
 import { StringStream } from "@codemirror/language";
@@ -14,7 +14,13 @@ import { assemble } from "@/core/assembler";
 import { buildAssemblyParser } from "./assembly-parser";
 import { findLabelDefinitions } from "./assembly-navigation";
 import { toCodeMirrorDiagnostic } from "./assembly-lint";
-import { currentInstructionField, setCurrentInstructionLine } from "./instruction-highlight";
+import {
+    currentInstructionField,
+    setCurrentInstructionLine,
+    setStageInstructionLines,
+    stageInstructionField,
+} from "./instruction-highlight";
+import { ensureStageHighlightStyles, stageByInstruction, stageColor } from "@/shared/utils/stage-highlight";
 
 /** Node process API — only the SSR-built smoke bundle actually executes it. */
 declare const process: { exit(code?: number): void };
@@ -201,6 +207,89 @@ check(
 
 highlightState = highlightState.update({ effects: setCurrentInstructionLine.of(null) }).state;
 check("highlight: null clears", highlightState.field(field).size, 0);
+
+// --------------------------------------------- stage-colored highlight utils
+
+// Deterministic colors: identical inputs, distinct stages, index wrap.
+check("stage color: deterministic", stageColor(1, 5).accent, stageColor(1, 5).accent);
+check("stage color: distinct stages differ", stageColor(0, 5).accent !== stageColor(1, 5).accent, true);
+check("stage color: wraps at the count", stageColor(5, 5).accent, stageColor(0, 5).accent);
+report(
+    (() => {
+        try {
+            ensureStageHighlightStyles(5);
+            return true;
+        } catch {
+            return false;
+        }
+    })(),
+    "stage styles: headless no-op (no document)",
+    "",
+);
+
+// Occupancy map: deepest stage wins a re-minted index, bubbles are skipped,
+// the start-boundary skips pre-fetch stages.
+const byIndex = stageByInstruction([3, 3, 1, -1, 2]);
+check("occupancy: deepest stage wins a re-minted index", byIndex.get(3), 1);
+check("occupancy: bubbles do not map", byIndex.size, 3);
+check("occupancy: start boundary skips early stages", stageByInstruction([7, 7, 7], 1).get(7), 2);
+
+// -------------------------------------------- stage instruction line field
+
+const stagesField = stageInstructionField;
+let stageState = EditorState.create({ doc: PROGRAM, extensions: [stagesField] });
+check("stage highlight: starts empty", stageState.field(stagesField).size, 0);
+
+stageState = stageState.update({
+    effects: setStageInstructionLines.of([
+        { line: 7, stageIndex: 0, label: "IF", name: "Instruction Fetch" },
+        { line: 8, stageIndex: 3, label: "MEM", name: "Memory" },
+    ]),
+}).state;
+check("stage highlight: marks each stage line", stageState.field(stagesField).size, 2);
+check(
+    "stage highlight: first mark position",
+    stageState.field(stagesField).iter().from,
+    stageState.doc.line(7).from,
+);
+check(
+    "stage highlight: carries the stage shorthand",
+    stageState.field(stagesField).iter().value?.spec.attributes["data-stage"],
+    "IF",
+);
+check(
+    "stage highlight: carries the stage tooltip",
+    stageState.field(stagesField).iter().value?.spec.attributes.title,
+    "Instruction Fetch",
+);
+
+// Out-of-range lines are filtered and a duplicated line deduplicates (the
+// assembler emits at most one instruction per line, so only duplicate marks
+// can collide — the later one wins).
+stageState = stageState.update({
+    effects: setStageInstructionLines.of([
+        { line: 99, stageIndex: 0, label: "IF", name: "Instruction Fetch" },
+        { line: 7, stageIndex: 1, label: "ID", name: "Instruction Decode" },
+        { line: 7, stageIndex: 2, label: "EX", name: "Execute" },
+    ]),
+}).state;
+check("stage highlight: invalid filtered, duplicate line deduped", stageState.field(stagesField).size, 1);
+check(
+    "stage highlight: dedupe keeps the later mark",
+    stageState.field(stagesField).iter().value?.spec.attributes["data-stage"],
+    "EX",
+);
+
+// Typing above the marked instructions keeps every mark on its line.
+stageState = stageState.update({ changes: { from: 0, insert: "; header\n" } }).state;
+check(
+    "stage highlight: survives edits above",
+    stageState.field(stagesField).iter().from,
+    stageState.doc.line(8).from,
+);
+
+stageState = stageState.update({ effects: setStageInstructionLines.of([]) }).state;
+check("stage highlight: empty clears", stageState.field(stagesField).size, 0);
 
 // --------------------------------------------------------------------- exit
 

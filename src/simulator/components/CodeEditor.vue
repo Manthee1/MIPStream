@@ -6,7 +6,8 @@ import { useProjectStore } from '../../stores/projectStore';
 import { useSimulationStore } from '../../stores/simulationStore';
 import { getProgramCounter, useSimulation } from '../../composables/useSimulation';
 import { useCodeMirror } from '../../composables/useCodeMirror';
-import { buildAssemblySupport, setCurrentInstructionLine } from '../language';
+import { buildAssemblySupport, setCurrentInstructionLine, setStageInstructionLines, type StageLineMark } from '../language';
+import { ensureStageHighlightStyles, stageByInstruction } from '../../shared/utils/stage-highlight';
 import type { AssemblerDiagnostic } from '../../shared/utils/errors';
 
 /**
@@ -82,18 +83,40 @@ function revealDiagnostic(diag: AssemblerDiagnostic): void {
   revealPosition(diag.line, diag.columnStart, diag.columnEnd);
 }
 
-// ------------------------------------------------ current-instruction line
+// ------------------------------------------------ current-instruction lines
 
 /** This editor's instruction-index → source-line map from the last load. */
 const pcLineMap = computed(() => simulationStore.loadedPrograms[props.editorId]?.pcLineMap);
 
+/** Configured pipeline stages (empty when the netlist tracks no pipeline). */
+const stageList = computed(() => {
+  const pipeline = projectStore.currentProject?.architecture?.configuration?.pipeline;
+  return pipeline?.enabled === true ? pipeline.stages : [];
+});
+
+/** First stage with instruction identity (the start-boundary convention). */
+const startStage = computed(() => {
+  const pipeline = projectStore.currentProject?.architecture?.configuration?.pipeline;
+  const boundary = pipeline?.startStageBoundary;
+  if (boundary === undefined) return 0;
+  const found = pipeline?.stages.findIndex((stage) => stage.id === boundary) ?? -1;
+  return found >= 0 ? found : 0;
+});
+
+// The stage color classes are generated CSS — one rule set per stage count.
+watch(() => stageList.value.length, (count) => ensureStageHighlightStyles(count), { immediate: true });
+
 let highlightedLine: number | null = null;
+let highlightedStagesKey = '';
 
 /**
- * Maps the live PC (byte address) through the load-time `pcLineMap` onto a
- * source line and marks it in the editor. Called on every cycle-count /
- * status / map change — while running the store's cycle count already ticks
- * once per animation frame, so no extra sampling loop is needed.
+ * While a program is loaded: with a tracked pipeline every stage's current
+ * instruction line is highlighted in that stage's deterministic color (the
+ * occupancy "snake" mapped through the load-time `pcLineMap`); without
+ * tracking (single-cycle / generic netlists) the fetch line alone keeps the
+ * plain highlight. The store mirrors the occupancy with the cycle count it
+ * already ticks once per animation frame, so no extra sampling loop is
+ * needed.
  */
 function refreshCurrentInstruction(): void {
   const map = pcLineMap.value;
@@ -104,20 +127,53 @@ function refreshCurrentInstruction(): void {
       || simulationStore.status === 'finished');
 
   let line: number | null = null;
+  const marks: StageLineMark[] = [];
   if (active) {
-    const pc = getProgramCounter();
-    if (pc !== null) {
-      const index = pc >>> 2;
-      if (index >= 0 && index < map.length) line = map[index];
+    if (stageList.value.length > 0) {
+      for (const [index, stage] of stageByInstruction(simulationStore.stageOccupancy, startStage.value)) {
+        const stageConfig = stageList.value[stage];
+        if (stageConfig === undefined) continue; // stale architecture shape
+        const mapped = map[index];
+        if (mapped !== undefined && mapped >= 1) {
+          marks.push({
+            line: mapped,
+            stageIndex: stage,
+            label: stageConfig.id,
+            name: stageConfig.name || stageConfig.id,
+          });
+        }
+      }
+    } else {
+      const pc = getProgramCounter();
+      if (pc !== null) {
+        const index = pc >>> 2;
+        if (index >= 0 && index < map.length) line = map[index];
+      }
     }
   }
 
-  if (line === highlightedLine) return;
-  highlightedLine = line;
-  view.value?.dispatch({ effects: setCurrentInstructionLine.of(line) });
+  const stagesKey = marks.map((mark) => `${mark.line}:${mark.stageIndex}`).join('|');
+  if (stagesKey !== highlightedStagesKey) {
+    highlightedStagesKey = stagesKey;
+    view.value?.dispatch({ effects: setStageInstructionLines.of(marks) });
+  }
+  if (line !== highlightedLine) {
+    highlightedLine = line;
+    view.value?.dispatch({ effects: setCurrentInstructionLine.of(line) });
+  }
 }
 
-watch([() => simulationStore.status, () => simulationStore.cycleCount, pcLineMap], refreshCurrentInstruction);
+watch(
+  [
+    () => simulationStore.status,
+    () => simulationStore.cycleCount,
+    () => simulationStore.stageOccupancy,
+    () => simulationStore.loadedPrograms,
+    stageList,
+    startStage,
+  ],
+  refreshCurrentInstruction,
+);
 
 // ------------------------------------------------------------ status chip
 

@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { getStageOccupancy } from '@/composables/useSimulation';
 import { normalizeInstructionText } from '@/shared/utils/instruction-text';
+import { stageColor } from '@/shared/utils/stage-highlight';
 import type { LoadedProgramSnapshot } from '@/stores/simulationStore';
 import { useProjectStore } from '@/stores/projectStore';
 import { useSimulationStore } from '@/stores/simulationStore';
@@ -11,6 +12,8 @@ import { useSimulationStore } from '@/stores/simulationStore';
 export interface StageInstructionCell {
   stageId: string;
   stageName: string;
+  /** Deterministic stage accent — the shared stage-color legend (task -2975). */
+  color: string;
   /** Normalized instruction text at this stage, or null (nothing to show). */
   instruction: string | null;
 }
@@ -83,6 +86,7 @@ export function useStageVisualizer() {
       return {
         stageId: stage.id,
         stageName: stage.name,
+        color: stageColor(index, pipeline.stages.length).accent,
         instruction:
           index >= startIndex && occupant !== undefined && occupant >= 0
             ? lineText(program!, occupant)
@@ -101,6 +105,7 @@ export function useStageVisualizer() {
       && current.every(
         (cell, index) =>
           cell.stageId === next[index].stageId
+          && cell.color === next[index].color
           && cell.instruction === next[index].instruction,
       )
     ) {

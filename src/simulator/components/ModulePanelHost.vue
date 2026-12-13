@@ -84,6 +84,7 @@ const emptyDescription = computed(() => {
       :config="resolvedConfig"
       :state="moduleState"
       :revision="revision"
+      :designator="designator"
       @update="bump"
     />
     <div v-else class="h-full w-full flex items-center justify-center">
