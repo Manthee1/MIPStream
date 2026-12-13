@@ -1,10 +1,14 @@
 /** @format */
 
-import type { AssemblerConfig, InstructionOperandConfig } from "../shared/types/isa";
+import type {
+  AssemblerFieldConfig,
+  AssemblerConfig,
+  InstructionOperandConfig,
+  field_types,
+} from "../shared/types/isa";
 
-type LegacyFieldType = "register" | "constant" | "immediate" | "address";
-
-function toFieldType(value: unknown): "register" | "raw_value" | "label_absolute" | "label_relative" | "memory_address" {
+/** Legacy field "kind" vocabulary (pre-PDL) mapped onto PDL operand types. */
+function toFieldType(value: unknown): field_types {
   if (value === "register") return "register";
   if (value === "label_absolute") return "label_absolute";
   if (value === "label_relative") return "label_relative";
@@ -30,31 +34,45 @@ function normalizeRanges(ranges: unknown, bits: number, fallbackStart: number): 
 }
 
 /**
+ * Effective operand interpretation for a migrated tuple: the explicit kind
+ * when present, else the field's removed legacy `def_type` (task -3709),
+ * else `raw_value`. The assembler used to fall back to `def_type` at encode
+ * time — the migration bakes that fallback in so semantics survive the model
+ * change and the property disappears from saved projects.
+ */
+function resolveOperandKind(
+  fieldName: string,
+  explicit: unknown,
+  legacyKinds: Map<string, field_types>
+): field_types {
+  if (explicit !== undefined) return toFieldType(explicit);
+  return legacyKinds.get(fieldName) ?? "raw_value";
+}
+
+/**
  * Migrates unknown/legacy ISA payloads into the shared AssemblerConfig shape.
- * Handles pre-range field definitions (`name` + `bits` + `type`) and old
- * `instructions` arrays.
+ * Handles pre-range field definitions (`name` + `bits` + `type`), old
+ * `instructions` arrays, and the removed field-level `def_type` (baked into
+ * operand tuples lacking an explicit kind).
  */
 export function normalizeAssemblerConfig(raw: unknown): AssemblerConfig {
   const source = (raw ?? {}) as Record<string, unknown>;
   const rawFields = Array.isArray(source.fields) ? source.fields : [];
 
   let bitCursor = 0;
-  const fields = rawFields.map((entry, index) => {
+  const fields: AssemblerFieldConfig[] = [];
+  // Legacy per-field "kind" — captured only to bake into bare operand tuples.
+  const legacyKinds = new Map<string, field_types>();
+  rawFields.forEach((entry, index) => {
     const field = (entry ?? {}) as Record<string, unknown>;
     const name = String(field.field ?? field.name ?? `field${index + 1}`).trim() || `field${index + 1}`;
     const bitsValue = Number(field.bits);
     const bits = Number.isFinite(bitsValue) && bitsValue > 0 ? Math.trunc(bitsValue) : 1;
     const ranges = normalizeRanges(field.ranges, bits, bitCursor);
     bitCursor = Math.max(bitCursor + bits, ranges.reduce((max, [, end]) => Math.max(max, end + 1), bitCursor));
-    const legacyType = field.type as LegacyFieldType | undefined;
 
-    return {
-      field: name,
-      label: String(field.label ?? name),
-      def_type: toFieldType(field.def_type ?? legacyType),
-      bits,
-      ranges,
-    };
+    legacyKinds.set(name, toFieldType(field.def_type ?? field.type));
+    fields.push({ field: name, label: String(field.label ?? name), bits, ranges });
   });
 
   const rawTypes = Array.isArray(source.instruction_types) ? source.instruction_types : [];
@@ -74,7 +92,14 @@ export function normalizeAssemblerConfig(raw: unknown): AssemblerConfig {
       ? type.default_operands
         .map((operand) => (Array.isArray(operand) ? operand.slice(0, 3).map((x) => String(x)) : null))
         .filter((operand): operand is string[] => !!operand)
-        .map((operand) => [operand[0], toFieldType(operand[1]), operand[2]] as InstructionOperandConfig)
+        .map((operand) => {
+          const fieldName = String(operand[0]);
+          return [
+            fieldName,
+            resolveOperandKind(fieldName, operand[1], legacyKinds),
+            operand[2],
+          ] as InstructionOperandConfig;
+        })
       : undefined;
 
     return {
@@ -97,13 +122,16 @@ export function normalizeAssemblerConfig(raw: unknown): AssemblerConfig {
       ? instruction.operands
         .map((operand) => {
           if (Array.isArray(operand) && operand.length > 0) {
+            const fieldName = String(operand[0]);
             return [
-              String(operand[0]),
-              operand[1] === undefined ? undefined : toFieldType(operand[1]),
+              fieldName,
+              resolveOperandKind(fieldName, operand[1], legacyKinds),
               operand[2] === undefined ? undefined : String(operand[2]),
             ] as InstructionOperandConfig;
           }
-          if (typeof operand === "string") return [operand] as [string];
+          if (typeof operand === "string") {
+            return [operand, resolveOperandKind(operand, undefined, legacyKinds)] as InstructionOperandConfig;
+          }
           return null;
         })
         .filter((operand): operand is InstructionOperandConfig => !!operand)
@@ -140,16 +168,18 @@ export function normalizeAssemblerConfig(raw: unknown): AssemblerConfig {
 
 /** Canonical MIPS32 preset for the Architecture Settings ISA section. */
 export const MIPS_ASSEMBLER_CONFIG: AssemblerConfig = {
-  // Ranges are LSB-indexed and inclusive (real MIPS32 bit positions).
+  // Ranges are LSB-indexed and inclusive (real MIPS32 bit positions). Every
+  // operand carries an explicit interpretation kind — the field-level
+  // `def_type` fallback was removed with task -3709.
   fields: [
-    { field: "opcode", label: "Operation Code", def_type: "raw_value", bits: 6, ranges: [[26, 31]] },
-    { field: "rs", label: "Source Register", def_type: "register", bits: 5, ranges: [[21, 25]] },
-    { field: "rt", label: "Target Register", def_type: "register", bits: 5, ranges: [[16, 20]] },
-    { field: "rd", label: "Destination Register", def_type: "register", bits: 5, ranges: [[11, 15]] },
-    { field: "imm", label: "Immediate Value", def_type: "raw_value", bits: 16, ranges: [[0, 15]] },
-    { field: "shamt", label: "Shift Amount", def_type: "raw_value", bits: 5, ranges: [[6, 10]] },
-    { field: "funct", label: "Function Code", def_type: "raw_value", bits: 6, ranges: [[0, 5]] },
-    { field: "address", label: "Jump Address", def_type: "raw_value", bits: 26, ranges: [[0, 25]] },
+    { field: "opcode", label: "Operation Code", bits: 6, ranges: [[26, 31]] },
+    { field: "rs", label: "Source Register", bits: 5, ranges: [[21, 25]] },
+    { field: "rt", label: "Target Register", bits: 5, ranges: [[16, 20]] },
+    { field: "rd", label: "Destination Register", bits: 5, ranges: [[11, 15]] },
+    { field: "imm", label: "Immediate Value", bits: 16, ranges: [[0, 15]] },
+    { field: "shamt", label: "Shift Amount", bits: 5, ranges: [[6, 10]] },
+    { field: "funct", label: "Function Code", bits: 6, ranges: [[0, 5]] },
+    { field: "address", label: "Jump Address", bits: 26, ranges: [[0, 25]] },
   ],
   instruction_types: [
     {
@@ -157,7 +187,7 @@ export const MIPS_ASSEMBLER_CONFIG: AssemblerConfig = {
       description: "Register-type instruction",
       fields: ["opcode", "rs", "rt", "rd", "shamt", "funct"],
       default_field_values: { opcode: 0 },
-      default_operands: [["rd"], ["rs"], ["rt"]],
+      default_operands: [["rd", "register"], ["rs", "register"], ["rt", "register"]],
     },
     { type: "I", description: "Immediate-type instruction", fields: ["opcode", "rs", "rt", "imm"] },
     { type: "J", description: "Jump-type instruction", fields: ["opcode", "address"] },
@@ -167,20 +197,20 @@ export const MIPS_ASSEMBLER_CONFIG: AssemblerConfig = {
       field_values: { opcode: 0x00, funct: 0x20 },
       mnemonic: "add",
       type: "R",
-      operands: [["rd"], ["rs"], ["rt"]],
+      operands: [["rd", "register"], ["rs", "register"], ["rt", "register"]],
       description: "Add two registers and store the result in a destination register.",
     },
     {
       field_values: { opcode: 0x00, funct: 0x2a },
       mnemonic: "slt",
       type: "R",
-      operands: [["rd"], ["rs"], ["rt"]],
+      operands: [["rd", "register"], ["rs", "register"], ["rt", "register"]],
       description: "Set the destination register to 1 if rs is less than rt (signed), else 0.",
     },
     {
       mnemonic: "addi",
       type: "I",
-      operands: [["rt"], ["rs"], ["imm"]],
+      operands: [["rt", "register"], ["rs", "register"], ["imm", "raw_value"]],
       description: "Add an immediate value to a register and store the result in a destination register.",
       field_values: { opcode: 0x08 },
     },
@@ -188,20 +218,20 @@ export const MIPS_ASSEMBLER_CONFIG: AssemblerConfig = {
       field_values: { opcode: 0x04 },
       mnemonic: "beq",
       type: "I",
-      operands: [["rs"], ["rt"], ["imm", "label_relative"]],
+      operands: [["rs", "register"], ["rt", "register"], ["imm", "label_relative"]],
       description: "Branch to a label if two registers are equal.",
     },
     {
       mnemonic: "lw",
       type: "I",
-      operands: [["rt"], ["imm", "memory_address", "rs"]],
+      operands: [["rt", "register"], ["imm", "memory_address", "rs"]],
       description: "Load a word from memory into a register.",
       field_values: { opcode: 0x23 },
     },
     {
       mnemonic: "sw",
       type: "I",
-      operands: [["rt"], ["imm", "memory_address", "rs"]],
+      operands: [["rt", "register"], ["imm", "memory_address", "rs"]],
       description: "Store a word from a register into memory.",
       field_values: { opcode: 0x2B },
     },

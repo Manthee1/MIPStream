@@ -21,7 +21,6 @@ export type field_types = "register" | "raw_value" | "label_absolute" | "label_r
 export interface AssemblerFieldConfig {
   field: string;
   label: string;
-  def_type: field_types;
   bits: number;
   /** Inclusive [start, end] bit segments within the instruction word. */
   ranges: [number, number][];

@@ -1,19 +1,11 @@
 <script setup lang="ts">
 /** @format */
 
-import { NButton, NIcon, NInput, NInputNumber, NSelect, NText } from 'naive-ui';
+import { NButton, NIcon, NInput, NInputNumber, NText } from 'naive-ui';
 import { IconPlus, IconTrash } from '@tabler/icons-vue';
-import type { AssemblerConfig, AssemblerFieldConfig, field_types } from '@/shared/types/isa';
+import type { AssemblerConfig, AssemblerFieldConfig } from '@/shared/types/isa';
 
 const props = defineProps<{ isa: AssemblerConfig }>();
-
-const FIELD_TYPE_OPTIONS: { label: string; value: field_types }[] = [
-  { label: 'Register', value: 'register' },
-  { label: 'Raw value', value: 'raw_value' },
-  { label: 'Label absolute', value: 'label_absolute' },
-  { label: 'Label relative', value: 'label_relative' },
-  { label: 'Memory address', value: 'memory_address' },
-];
 
 function addField(): void {
   const name = `field${props.isa.fields.length + 1}`;
@@ -22,7 +14,6 @@ function addField(): void {
   props.isa.fields.push({
     field: name,
     label: name,
-    def_type: 'raw_value',
     bits: 1,
     ranges: [[lastEnd + 1, lastEnd + 1]],
   });
@@ -84,7 +75,6 @@ function syncBits(field: AssemblerFieldConfig): void {
             <th class="border px-1.5 py-1 text-left">Label</th>
             <th class="border px-1.5 py-1 text-left w-24">Bits</th>
             <th class="border px-1.5 py-1 text-left">Ranges</th>
-            <th class="border px-1.5 py-1 text-left w-32">Kind</th>
             <th class="border px-1.5 py-1 w-8" />
           </tr>
         </thead>
@@ -140,14 +130,6 @@ function syncBits(field: AssemblerFieldConfig): void {
                   Add segment
                 </n-button>
               </div>
-            </td>
-            <td class="border p-1">
-              <n-select
-                size="small"
-                :value="field.def_type"
-                :options="FIELD_TYPE_OPTIONS"
-                @update:value="(value: string | number | null) => value !== null && (field.def_type = String(value) as field_types)"
-              />
             </td>
             <td class="border text-center">
               <n-button size="tiny" quaternary type="error" @click="removeField(index)">

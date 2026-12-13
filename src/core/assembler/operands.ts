@@ -90,7 +90,10 @@ function applyOperand(
         return false;
     }
 
-    switch (explicitType ?? field.def_type) {
+    // The interpretation kind is explicit post-migration (the field-level
+    // `def_type` fallback was removed with task -3709); `raw_value` remains
+    // the defensive default for hand-written configs.
+    switch (explicitType ?? "raw_value") {
         case "register":
             return applyRegister(fieldName, token, fieldValues, diagnostics);
         case "raw_value":

@@ -7,7 +7,7 @@
  * dependencies). Execute via `npm run assembler:check`.
  */
 
-import { MIPS_ASSEMBLER_CONFIG } from "@/config/isa-presets";
+import { MIPS_ASSEMBLER_CONFIG, normalizeAssemblerConfig } from "@/config/isa-presets";
 import type { AssemblerConfig } from "@/shared/types/isa";
 import type { AssemblerDiagnostic, DiagnosticCode } from "@/shared/utils/errors";
 import { assemble } from "./index";
@@ -170,10 +170,10 @@ const SYNTHETIC_ISA: AssemblerConfig = {
     format_name: "Synthetic",
     total_bits: 32,
     fields: [
-        { field: "opcode", label: "Opcode", def_type: "raw_value", bits: 6, ranges: [[26, 31]] },
-        { field: "addr", label: "Address", def_type: "raw_value", bits: 26, ranges: [[0, 25]] },
-        { field: "scattered", label: "Scattered", def_type: "raw_value", bits: 8, ranges: [[0, 3], [8, 11]] },
-        { field: "off", label: "Offset", def_type: "raw_value", bits: 3, ranges: [[16, 18]] },
+        { field: "opcode", label: "Opcode", bits: 6, ranges: [[26, 31]] },
+        { field: "addr", label: "Address", bits: 26, ranges: [[0, 25]] },
+        { field: "scattered", label: "Scattered", bits: 8, ranges: [[0, 3], [8, 11]] },
+        { field: "off", label: "Offset", bits: 3, ranges: [[16, 18]] },
     ],
     instruction_types: [
         { type: "J", description: "Jump", fields: ["opcode", "addr"], default_field_values: { opcode: 2 } },
@@ -203,6 +203,41 @@ const SYNTHETIC_ISA: AssemblerConfig = {
 {
     const result = assembleOk(".text\nstart:\n  set 0\n  br start\n", SYNTHETIC_ISA);
     checkHex("br start (offset -2 in 3 bits) → 0x0c060000", result.instructions[1], 0x0c060000);
+}
+
+// ------------------------------------------------- legacy `def_type` migration
+
+// The field "kind" was removed from the model (task -3709):
+// `normalizeAssemblerConfig` bakes the legacy kind into operand tuples that
+// lack an explicit interpretation, so old projects assemble identically and
+// the property is stripped from the saved shape.
+{
+    const legacyRaw = {
+        format_name: "Legacy",
+        total_bits: 32,
+        fields: [
+            { field: "opcode", label: "Opcode", def_type: "raw_value", bits: 6, ranges: [[26, 31]] },
+            { field: "dst", label: "Destination", def_type: "register", bits: 5, ranges: [[21, 25]] },
+        ],
+        instruction_types: [
+            { type: "M", description: "Move", fields: ["opcode", "dst"], default_field_values: { opcode: 4 } },
+        ],
+        instruction_set_config: [{ mnemonic: "mov", type: "M", operands: [["dst"]] }],
+    };
+    const migrated = normalizeAssemblerConfig(legacyRaw);
+    check("migration strips the field kind", migrated.fields.every((field) => !("def_type" in field)), true);
+    check("migration bakes the kind into bare operands", migrated.instruction_set_config[0].operands[0][1], "register");
+
+    const result = assembleOk(".text\n  mov $5\n", migrated);
+    checkHex("legacy def_type keeps register semantics (mov $5)", result.instructions[0], (4 << 26) | (5 << 21));
+
+    // The equivalent explicitly-typed config encodes the same word.
+    const explicit = normalizeAssemblerConfig({
+        ...legacyRaw,
+        instruction_set_config: [{ mnemonic: "mov", type: "M", operands: [["dst", "register"]] }],
+    });
+    const explicitResult = assemble(".text\n  mov $5\n", explicit);
+    checkHex("explicit kind matches migrated kind", explicitResult.instructions[0], (4 << 26) | (5 << 21));
 }
 
 // -------------------------------------------------------- diagnostic classes
