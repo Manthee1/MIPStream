@@ -137,16 +137,18 @@ Tags: `feat` `mips` `uiux`
 #### Redesign the architecture settings modal
 <!-- id: task-1797187273571-3709 -->
 <!-- group:  -->
-- Make it not take up full horizontal space
-- Instead of tabs use a 2 level deep heiarchical sidebar with items. Just like discord and many other apps have.
-- ISA Definition should have three sections but be one "page", and they should be verticaly one after another.
-- Fix up the ISA definition settings UI: 
-    - Together with numbers show how the segments would look like on visually on an array of #bits. Almost like checkboxes that you can toggle to expand the segment ranges
-    - Remove kind from isntruction fields as there is no reason for their use. What data goes in them is managed by the Instruction definition or the instruction type.
-    - Modernize the tables and fix their layouts
-    - The field values of the instructions are not visible nor changeable somehow. same for defaultk field values of instruction types
+<!-- done-note: Done (2026-12-13), four commits. (1) Model: the field-level `def_type` "kind" is gone — `normalizeAssemblerConfig` bakes it into operand tuples lacking an explicit kind (legacy projects assemble identically, proven by a new `assembler:check` regression), the MIPS preset is fully explicit, the assembler's fallback is `raw_value`. (2) Pure `bit-ranges.ts` algebra (set/ranges ⇄, toggle, paint, normalize, coveredBits) with its own `bit-ranges:check` rig wired into `npm run check`. (3) Shell: `w-[min(1000px,94vw)] × h-[min(720px,80vh)]` fixed-height card, NMenu two-level sidebar (`settings-nav.ts` + `ArchitectureSettingsNav.vue` — Pipeline/Stages, Program/Editors+Assembler, ISA/Fields+Types+Instructions), only the page column scrolls, warnings pinned above the footer; the three ISA items share ONE page (`ISASettings.vue`, sections stacked vertically, `data-settings-section` anchors + scroll-spy keeping the sidebar in sync); TopBar's settings button now design-perspective only. (4) ISA editors rewritten: **Fields** — `BitFieldGrid` field×bit occupancy map (click toggles, drag paints, MSB left; ruler; ink-filled cells) + numeric segment panel for the selected field, `bits` always derived from coverage, rename/delete cascade through every field-name reference; **Types** — default field values as a per-field mini-grid and default operands via the shared `ISAOperandList` (ordered, kind select, memory base register, up/down/remove); **Instructions** — encoding matrix, one column per field (value overrides the type default shown as the muted placeholder, clearing reverts to inheritance, operand-bound fields show `#n`, out-of-type fields disabled), sticky mnemonic column. The invisible/uneditable field-value rows were the old `size="tiny"` controls — Naive ships no styles for that size (type declarations only); everything is `size="small"` now, and the latent unrendered `n-icon` in ISASettings got its import. All settings tables share `SettingsTable.vue` chrome; Pipeline's duplicate inline warnings dropped (footer owns them; Assembler keeps its page-specific ones). Docs: DESIGN_SPECIFICATION §7.5/§8.2/§8.4/§8.5 updated (also corrected the stale preset bit positions). Validated: `vue-tsc` clean, `npm run check` 5/5 rigs, production build. -->
+- [x] Make it not take up full horizontal space
+- [x] Instead of tabs use a 2 level deep heiarchical sidebar with items. Just like discord and many other apps have.
+- [x] ISA Definition should have three sections but be one "page", and they should be verticaly one after another.
+- [x] Fix up the ISA definition settings UI: 
+    - [x] Together with numbers show how the segments would look like on visually on an array of #bits. Almost like checkboxes that you can toggle to expand the segment ranges
+    - [x] Remove kind from isntruction fields as there is no reason for their use. What data goes in them is managed by the Instruction definition or the instruction type.
+    - [x] Modernize the tables and fix their layouts
+    - [x] The field values of the instructions are not visible nor changeable somehow. same for defaultk field values of instruction types
 
 Also remove the settings button from the topbar when in simulation view since they are architecture settings.
+- [x] Also remove the settings button from the topbar when in simulation view since they are architecture settings.
 Tags: `feat` `layout` `uiux` `designer`
 
 ## Electrobun App

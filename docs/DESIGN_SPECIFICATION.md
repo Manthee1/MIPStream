@@ -1330,10 +1330,21 @@ editor→memory relationship can only ever be one-to-many.
 
 The `isa` member is the complete `AssemblerConfig` (§8): instruction fields with
 bit ranges, instruction format types, and the concrete instruction set. It is
-edited in the Architecture Settings "ISA Definition" tab and consumed verbatim
-by the assembler. Its presence in `ArchitectureConfiguration` — not in a
-separate store — is what makes an architecture a complete, portable processor
+edited on the Architecture Settings modal's ISA Definition page and consumed
+verbatim by the assembler. Its presence in `ArchitectureConfiguration` — not in
+a separate store — is what makes an architecture a complete, portable processor
 description.
+
+The modal itself (task `-3709`) is a fixed-height shell with a two-level
+sidebar (`settings-nav.ts`: Pipeline, Program → Editors/Assembler, ISA
+Definition). The ISA page stacks its three sections vertically: **Fields**
+(a field × bit occupancy map — click or drag cells to shape segments, numeric
+segment editor for the selected field, `bits` always derived from the
+coverage), **Instruction types** (default field values as a per-field
+mini-grid; default operands through the shared ordered operand editor) and
+**Instructions** (an encoding matrix — one column per field, the type default
+shown as the muted placeholder, operand-bound fields showing their position
+instead of an input).
 
 ### 7.6 Grid configuration
 
@@ -1384,8 +1395,7 @@ individually:
 export interface AssemblerFieldConfig {
   field: string;      // stable name, e.g. "opcode", "imm"
   label: string;
-  def_type: field_types;   // default operand interpretation
-  bits: number;            // semantic width
+  bits: number;            // semantic width (derived from the ranges in the editor)
   ranges: [number, number][];  // inclusive LSB-indexed segments
 }
 ```
@@ -1393,13 +1403,20 @@ export interface AssemblerFieldConfig {
 Three properties of `ranges` are significant design choices:
 
 1. **LSB-indexed, inclusive.** A range `[0, 5]` means bits 0–5 of the word. The
-   bundled MIPS preset places `opcode` at `[0,5]`, `rs` `[6,10]`, `rt` `[11,15]`,
-   `rd` `[16,20]`, `shamt` `[21,25]`, `funct` `[26,31]`.
-2. **Overlap is legal.** `imm` (`[16,31]`) and `address` (`[6,31]`) overlap the
+   bundled MIPS preset uses the real MIPS32 bit positions: `opcode` `[26,31]`,
+   `rs` `[21,25]`, `rt` `[16,20]`, `rd` `[11,15]`, `shamt` `[6,10]`,
+   `funct` `[0,5]`.
+2. **Overlap is legal.** `imm` (`[0,15]`) and `address` (`[0,25]`) overlap the
    R-type fields; different instruction *formats* are therefore just different
    interpretations of the same word, selected by instruction type.
 3. **Multi-range is legal.** A field may be split across several segments; the
    encoder writes them low-to-high in list order.
+
+Fields no longer carry a `def_type` "kind" (task `-3709`): the interpretation
+of an operand's data lives on the operand tuple itself, and
+`normalizeAssemblerConfig` bakes the removed field-level fallback into every
+operand tuple that lacks an explicit kind, so legacy projects assemble
+identically and the property disappears on the next save.
 
 `effectiveTotalBits(config)` derives the word width from the explicit
 `total_bits` or the widest range end + 1.
@@ -1434,14 +1451,15 @@ export interface InstructionConfig {
 ```
 
 `field_values` carries the bits that are constant for the mnemonic (for `add`,
-`opcode: 0x00` and `funct: 0x20`). The preset ships `add`, `addi`, `beq`, `lw`,
-`sw` and `nop`.
+`opcode: 0x00` and `funct: 0x20`). The preset ships `add`, `slt`, `addi`, `beq`,
+`lw`, `sw`, `nop` and `halt`.
 
 ### 8.5 Operand semantics
 
-Each operand is a tuple `[field, type?, base?]` — the destination field, an
-optional type override, and (for memory operands) the base-register field. The
-type vocabulary is:
+Each operand is a tuple `[field, type?, base?]` — the destination field, its
+interpretation type (always explicit in current data; legacy bare tuples had
+the field's removed `def_type` baked in by the migration) and, for memory
+operands, the base-register field. The type vocabulary is:
 
 | Type | Source form | Encoding behaviour |
 | --- | --- | --- |
@@ -2091,7 +2109,7 @@ A compact index of the files referenced throughout, for traceability.
 | `src/editor/core/{events,grid,keyboard,placement,routing,selection,wire-drag}.ts` | The eight manager classes. |
 | `src/editor/core/render/*` | Module/wire/ghost/theme/tooltip/orthogonal-path rendering. |
 | `src/editor/components/*` | Vue hosts: `SchematicEditor`, `SchematicViewer`, palette, inspector, problems, toolbar. |
-| `src/editor/components/settings/*` | Architecture settings modal and its three tabs. |
+| `src/editor/components/settings/*` | Architecture settings modal: two-level sidebar (Pipeline, Program, ISA). |
 | `src/composables/useSimulation.ts` | Engine lifecycle and the rAF run loop. |
 | `src/composables/useArchitectureSettings.ts` | Draft/commit flow incl. stage-register sync. |
 | `src/composables/useProjectSave.ts` | `syncLiveArchitecture` + explicit save flow. |
