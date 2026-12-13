@@ -129,8 +129,8 @@ function setInstructionType(index: number, type: string): void {
         >
           <span class="block truncate font-mono">{{ field.field }}</span>
         </th>
-        <th class="border border-border-color px-1.5 py-1 text-left min-w-[10rem]">Description</th>
         <th class="border border-border-color px-1.5 py-1 text-left w-[19rem]">Operands</th>
+        <th class="border border-border-color px-1.5 py-1 text-left min-w-[10rem]">Description</th>
       </template>
       <template #body>
         <tr v-for="(instruction, index) in isa.instruction_set_config" :key="index">
@@ -193,6 +193,9 @@ function setInstructionType(index: number, type: string): void {
               @update:value="(value: number | null) => setFieldValue(instruction, field.field, value)"
             />
           </td>
+          <td class="border border-border-color p-1 w-[19rem]">
+            <ISAOperandList :operands="instruction.operands" :field-options="fieldOptions" />
+          </td>
           <td class="border border-border-color p-1 min-w-[10rem]">
             <n-input
               size="small"
@@ -200,9 +203,6 @@ function setInstructionType(index: number, type: string): void {
               :value="instruction.description ?? ''"
               @update:value="(value: string) => (instruction.description = value)"
             />
-          </td>
-          <td class="border border-border-color p-1 w-[19rem]">
-            <ISAOperandList :operands="instruction.operands" :field-options="fieldOptions" />
           </td>
         </tr>
       </template>
